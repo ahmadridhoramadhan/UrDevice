@@ -38,6 +38,22 @@ impl std::fmt::Display for VirtualMicError {
 
 impl std::error::Error for VirtualMicError {}
 
+/// Boost 16-bit little-endian PCM by `percent` (100 is no change). A sample that would pass the
+/// range stays at its limit (it clips, it does not wrap). A trailing odd byte is left alone.
+/// Returns the loudest sample after the boost, 0 to 32767, for a level meter.
+pub fn apply_gain(pcm: &mut [u8], percent: u32) -> u16 {
+    let percent = i64::from(percent);
+    let mut peak: u16 = 0;
+    for p in pcm.chunks_exact_mut(2) {
+        let boosted = i64::from(i16::from_le_bytes([p[0], p[1]])) * percent / 100;
+        let sample =
+            i16::try_from(boosted.clamp(i64::from(i16::MIN), i64::from(i16::MAX))).unwrap_or(0);
+        p.copy_from_slice(&sample.to_le_bytes());
+        peak = peak.max(sample.unsigned_abs().min(32767));
+    }
+    peak
+}
+
 /// A microphone other apps can pick. Dropping it removes the microphone.
 pub trait VirtualMic: Send {
     /// Play one chunk of 16-bit little-endian PCM, mono, 48 kHz.
@@ -243,6 +259,37 @@ mod linux {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn samples(v: &[i16]) -> Vec<u8> {
+        v.iter().flat_map(|s| s.to_le_bytes()).collect()
+    }
+
+    fn read(b: &[u8]) -> Vec<i16> {
+        b.chunks_exact(2)
+            .map(|p| i16::from_le_bytes([p[0], p[1]]))
+            .collect()
+    }
+
+    #[test]
+    fn gain_scales_clips_and_reports_the_peak() {
+        let mut pcm = samples(&[0, 1000, -1000, 20000, -20000]);
+        let peak = apply_gain(&mut pcm, 200);
+        assert_eq!(read(&pcm), [0, 2000, -2000, 32767, -32768]);
+        assert_eq!(peak, 32767);
+        // No change at 100 percent, and silence stays silent.
+        let mut same = samples(&[5, -5, 300]);
+        assert_eq!(apply_gain(&mut same, 100), 300);
+        assert_eq!(read(&same), [5, -5, 300]);
+        let mut quiet = samples(&[0, 0]);
+        assert_eq!(apply_gain(&mut quiet, 800), 0);
+    }
+
+    #[test]
+    fn an_odd_trailing_byte_is_left_alone() {
+        let mut pcm = vec![0x10, 0x00, 0x7f];
+        apply_gain(&mut pcm, 300);
+        assert_eq!(pcm, [0x30, 0x00, 0x7f]);
+    }
 
     #[test]
     fn errors_read_as_text() {

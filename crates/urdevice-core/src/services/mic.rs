@@ -41,6 +41,12 @@ pub const MAX_QUEUED_CHUNKS: usize = 10;
 /// Most audio sessions a host runs at once, over all listeners.
 pub const MAX_HOST_SESSIONS: usize = 2;
 
+/// Least, most, and default boost the listener applies to what the phone records, in percent.
+/// A phone microphone is made for a voice close to it, so the default is 2x.
+pub const GAIN_MIN: u32 = 100;
+pub const GAIN_MAX: u32 = 800;
+pub const GAIN_DEFAULT: u32 = 200;
+
 /// Where a host adapter puts recorded audio. Made by the service.
 pub trait MicSink: Send + Sync {
     /// False while the network is behind: the adapter may skip this chunk.
@@ -194,6 +200,22 @@ impl Mic {
         if let Ok(ctx) = self.ctx() {
             ctx.stop(peer, activity);
         }
+    }
+
+    /// The boost, in percent, this device applies to what it plays (saved in the device
+    /// settings). The UI applies it; the phone sends the sound as recorded.
+    pub fn gain_percent(&self) -> u32 {
+        self.ctx()
+            .ok()
+            .and_then(|c| c.setting("gain"))
+            .and_then(|v| v.parse::<u32>().ok())
+            .map_or(GAIN_DEFAULT, |g| g.clamp(GAIN_MIN, GAIN_MAX))
+    }
+
+    /// Save the boost, clamped to [`GAIN_MIN`] and [`GAIN_MAX`].
+    pub fn set_gain_percent(&self, percent: u32) -> Result<()> {
+        let g = percent.clamp(GAIN_MIN, GAIN_MAX);
+        self.ctx()?.set_setting("gain", &g.to_string())
     }
 
     /// True while this device records for anyone.
