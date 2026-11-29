@@ -45,6 +45,14 @@ pub const PING_EVERY: Duration = Duration::from_secs(1);
 /// Round trips kept for the 95th percentile.
 const SAMPLES: usize = 120;
 
+/// How far inside the side a pointer lands when it comes in, in [`COORD_MAX`] units (2%, about
+/// 40 pixels on a full HD screen).
+const ENTRY_INSET: u32 = COORD_MAX / 50;
+
+/// For this long after the pointer came in, reaching the side it came in at is ignored: the
+/// pointer is still settling, and a way back here would send it straight back.
+const ENTRY_GRACE: Duration = Duration::from_millis(400);
+
 /// One side of a screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edge {
@@ -112,14 +120,16 @@ impl Edge {
     }
 
     /// Where a pointer is when it comes in at this side, as a position along the side: the
-    /// point on the display in [`COORD_MAX`] units.
+    /// point on the display in [`COORD_MAX`] units. It lands a little inside the side
+    /// ([`ENTRY_INSET`]), not on it: on the side itself the host's own edge watch would take it
+    /// for a pointer that wants to leave, and send it straight back.
     pub fn entry_point(self, pos: u32) -> (u32, u32) {
         let pos = pos.min(COORD_MAX);
         match self {
-            Self::Left => (0, pos),
-            Self::Right => (COORD_MAX, pos),
-            Self::Top => (pos, 0),
-            Self::Bottom => (pos, COORD_MAX),
+            Self::Left => (ENTRY_INSET, pos),
+            Self::Right => (COORD_MAX - ENTRY_INSET, pos),
+            Self::Top => (pos, ENTRY_INSET),
+            Self::Bottom => (pos, COORD_MAX - ENTRY_INSET),
         }
     }
 }
@@ -233,6 +243,8 @@ struct Hosting {
     activity: u64,
     /// The side of this screen the pointer came in at.
     edge: Edge,
+    /// When the pointer came in.
+    since: Instant,
 }
 
 #[derive(Default)]
@@ -636,8 +648,12 @@ impl KvmCaptureEvents for Shared {
         }
         let act = {
             let mut st = lock(&self.state);
-            if st.hosting.as_ref().is_some_and(|h| h.edge == edge) {
-                Act::Back
+            if let Some(h) = st.hosting.as_ref().filter(|h| h.edge == edge) {
+                if h.since.elapsed() < ENTRY_GRACE {
+                    Act::Refuse
+                } else {
+                    Act::Back
+                }
             } else if let Some(s) = st
                 .sending
                 .as_mut()
@@ -688,6 +704,7 @@ impl KvmCaptureEvents for Shared {
                 // Put the host's pointer where it comes in.
                 let (x, y) = edge.opposite().entry_point(pos);
                 let _ = input.pointer_abs(peer, x, y, 0);
+                tracing::info!("shared input: the pointer went to the other computer");
                 self.notify(|ev| ev.handoff(peer, true));
             }
         }
@@ -813,6 +830,7 @@ impl Shared {
                     peer,
                     activity,
                     edge,
+                    since: Instant::now(),
                 });
                 // Watch the side the pointer came in at: reaching it again is the way back.
                 self.rearm();
@@ -855,6 +873,7 @@ impl Shared {
                     // The host's pointer reached the edge it came in at: it goes back to where
                     // the sender left, along the same side.
                     let pos = l.pos;
+                    tracing::info!("shared input: the other computer sent the pointer back");
                     self.come_back(Some(pos));
                 }
             }
@@ -996,10 +1015,13 @@ mod tests {
 
     #[test]
     fn a_pointer_comes_in_on_the_side_it_was_sent_to() {
-        assert_eq!(Edge::Left.entry_point(100), (0, 100));
-        assert_eq!(Edge::Right.entry_point(100), (COORD_MAX, 100));
-        assert_eq!(Edge::Top.entry_point(100), (100, 0));
-        assert_eq!(Edge::Bottom.entry_point(u32::MAX), (COORD_MAX, COORD_MAX));
+        assert_eq!(Edge::Left.entry_point(100), (ENTRY_INSET, 100));
+        assert_eq!(Edge::Right.entry_point(100), (COORD_MAX - ENTRY_INSET, 100));
+        assert_eq!(Edge::Top.entry_point(100), (100, ENTRY_INSET));
+        assert_eq!(
+            Edge::Bottom.entry_point(u32::MAX),
+            (COORD_MAX, COORD_MAX - ENTRY_INSET)
+        );
     }
 
     #[test]

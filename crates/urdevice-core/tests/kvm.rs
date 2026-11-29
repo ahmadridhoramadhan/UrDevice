@@ -221,7 +221,8 @@ fn crossing_the_edge_hands_over_the_mouse_and_keyboard_and_the_way_back_returns_
     // The pointer is put where it comes in: the left edge, same height.
     wait_until("entry point", WAIT, || {
         r.sink_b.log().contains(&Did::Pointer(PointerEvent::Abs {
-            x: 0,
+            // A little inside the side (2%), not on it.
+            x: 1_310,
             y: 20_000,
             display: 0,
         }))
@@ -241,7 +242,15 @@ fn crossing_the_edge_hands_over_the_mouse_and_keyboard_and_the_way_back_returns_
             && log.contains(&Did::Key(usage::A, false))
     });
 
+    // Reaching the edge it came in at right away does not send it back: it is still settling.
+    r.cap_b.events().activated(Edge::Left, 1_000);
+    wait_until("host let go of the pointer", WAIT, || {
+        r.cap_b.released().contains(&(Edge::Left, 1_000))
+    });
+    assert!(r.kvm_a().is_away());
+
     // The host's pointer reaches its left edge: the pointer goes back where it left.
+    std::thread::sleep(std::time::Duration::from_millis(500));
     r.cap_b.events().activated(Edge::Left, 31_000);
     wait_until("sender got it back", WAIT, || !r.kvm_a().is_away());
     wait_until("released at the edge", WAIT, || {
