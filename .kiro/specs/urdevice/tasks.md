@@ -133,9 +133,9 @@ Start after Release 1 (Phases 0–9) is stable. Design references are to [design
 
 ## Phase 12: Desktop ↔ desktop features
 
-- [ ] T12.1 Display layout sharing and the layout editor UI. _Req: R19.1_
-- [ ] T12.2 Input capture back-ends: Windows hooks, macOS `CGEventTap`, X11 XInput2, Wayland InputCapture. _Req: R19.3_
-- [ ] T12.3 Edge handoff (KvmEnter/KvmLeave), hotkeys, clipboard handoff, latency measurement. _Req: R19.2, R19.4–R19.6_
+- [ ] T12.1 Display layout sharing and the layout editor UI. (First version 2026-11-29: the layout is the side of this screen where each paired desktop sits, set in an editor window opened by the gear of the Shared mouse tile; sizes of displays are not shared yet.) _Req: R19.1_
+- [ ] T12.2 Input capture back-ends: Windows hooks, macOS `CGEventTap`, X11 XInput2, Wayland InputCapture. (2026-11-29: Wayland InputCapture with libei and Windows hooks written, not yet tried on two computers; macOS and X11 open.) _Req: R19.3_
+- [ ] T12.3 Edge handoff (KvmEnter/KvmLeave), hotkeys, clipboard handoff, latency measurement. (2026-11-29: done in the core and tested with a fake capture: Enter and Leave, the return and lock hotkeys, held keys let go on return, round trip measured every second. The clipboard follows through clipboard sharing, not a push. Not tried on real desktops.) _Req: R19.2, R19.4–R19.6_
 - [ ] T12.4 Second display: virtual display back-ends from the T10.3 results, streaming to Android, touch and pen mapping, cleanup when the stream stops. _Req: R20_
 - [ ] T12.5 Remote terminal host: `portable-pty`, TermOpen/TermResize, local-only permission flag. _Req: R21.1–R21.4, R21.6_
 - [ ] T12.6 Terminal viewers: desktop (`alacritty_terminal` + Slint grid) and Android (`vt100` + Compose grid with extra keys). _Req: R21.5_

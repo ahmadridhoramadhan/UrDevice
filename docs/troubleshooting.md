@@ -55,6 +55,16 @@ The phone camera always shows in its UrDevice window. To use it in a call app, t
 
 Linux only. The phone microphone appears as "UrDevice Microphone" (PipeWire) while the microphone switch is on, and goes away when it is off. It needs `pw-cat` (package `pipewire-utils`) and `pactl` (package `pulseaudio-utils`). If you hear nothing, check that the phone allowed the microphone and that the microphone is not muted in the app. On Windows and macOS the microphone is not available yet, because a virtual audio driver is needed.
 
+## Shared mouse and keyboard
+
+Turn on **Shared mouse and keyboard** on a computer's page, and use the gear to say which side of this screen the other screen sits on. The other computer approves twice the first time: the shared mouse and remote control.
+
+- **"This computer cannot share its mouse yet":** needs GNOME 45 or newer or KDE Plasma 6.1 or newer on Wayland, or Windows. macOS and X11 can be controlled but cannot share their own mouse yet.
+- **GNOME or KDE asks for permission when you turn it on:** that is the desktop's input capture dialog. Allow it. Each time you turn sharing on, the desktop asks again.
+- **The pointer does not come back:** press Ctrl+Alt+G on the computer that has the physical mouse. For the pointer to come back by itself, the other computer must be able to watch its own edge (Wayland or Windows).
+- **The pointer stays on this screen:** Ctrl+Alt+L keeps it on this screen. Press it again to let it cross.
+- **Windows:** programs that run as administrator do not receive shared input unless UrDevice runs as administrator too.
+
 ## Still stuck
 
 Open an issue at <https://github.com/ahmadridhoramadhan/UrDevice/issues> with your OS and version, how both devices are connected, and the steps you tried. Do not include pairing codes or screenshots of QR codes.
