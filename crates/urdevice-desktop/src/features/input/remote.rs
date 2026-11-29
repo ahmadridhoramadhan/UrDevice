@@ -549,6 +549,48 @@ pub(crate) fn select_backend() -> Result<(), slint::PlatformError> {
         .select()
 }
 
+/// Ctrl, Alt and G are all held down right now, whatever text the layout makes of them.
+#[cfg(target_os = "windows")]
+fn release_hotkey_held() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU};
+    let down = |vk: i32| {
+        // SAFETY: GetAsyncKeyState has no preconditions.
+        (unsafe { GetAsyncKeyState(vk) } as u16) & 0x8000 != 0
+    };
+    down(i32::from(VK_CONTROL.0)) && down(i32::from(VK_MENU.0)) && down(0x47)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn release_hotkey_held() -> bool {
+    false
+}
+
+/// On Windows, look at the keys 12 times a second while the keyboard is captured: some layouts
+/// give the window no key event at all for Ctrl+Alt+G, and then only this lets go.
+fn watch_release_hotkey() {
+    #[cfg(target_os = "windows")]
+    {
+        thread_local! {
+            static POLL: slint::Timer = slint::Timer::default();
+        }
+        POLL.with(|t| {
+            if !t.running() {
+                t.start(
+                    slint::TimerMode::Repeated,
+                    std::time::Duration::from_millis(80),
+                    || {
+                        with(|r| {
+                            if r.captured && release_hotkey_held() {
+                                r.release();
+                            }
+                        });
+                    },
+                );
+            }
+        });
+    }
+}
+
 fn mods(ctrl: bool, alt: bool, shift: bool, meta: bool) -> Mods {
     Mods {
         ctrl,
@@ -561,6 +603,7 @@ fn mods(ctrl: bool, alt: bool, shift: bool, meta: bool) -> Mods {
 /// Connect the window's callbacks. Each looks the window up again, so none
 /// holds the window and there is no reference cycle.
 fn wire(win: &RemoteWindow) {
+    watch_release_hotkey();
     win.on_pointer_move(|x, y, w, h| {
         with(|r| r.pointer(x, y, w, h));
     });
@@ -599,7 +642,13 @@ fn wire(win: &RemoteWindow) {
     win.on_key_down(|text, ctrl, alt, shift, meta| {
         with(|r| {
             if r.captured {
-                let outs = r.keys.press(&text, mods(ctrl, alt, shift, meta));
+                // The toolkit's text for Ctrl+Alt+G depends on the layout (Windows takes Ctrl+Alt
+                // for AltGr), so on Windows the keys themselves are read too.
+                let outs = if release_hotkey_held() && !meta {
+                    r.keys.press("g", mods(true, true, shift, meta))
+                } else {
+                    r.keys.press(&text, mods(ctrl, alt, shift, meta))
+                };
                 r.send(outs);
                 r.refresh();
             }
