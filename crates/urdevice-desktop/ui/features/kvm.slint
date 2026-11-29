@@ -1,17 +1,124 @@
-// Shared mouse and keyboard across desktops (#30): the desktop feature view.
+// Shared mouse and keyboard across desktops (#30, R19): the desktop view and the layout editor.
 // Rust side: src/features/kvm.rs. See docs/dev/adding-a-feature.md.
-import { Muted } from "../widgets.slint";
+import { Theme } from "../theme.slint";
+import { Btn, Muted } from "../widgets.slint";
 
-// State and callbacks shared with src/features/kvm.rs.
+// State shared with src/features/kvm.rs.
 export global KvmFeature {
     // The paired device the view is open for (Device ID, hex).
     in-out property <string> peer-id;
 }
 
+// The tile is a switch, and its gear opens the layout window below, not a page. This stays so
+// `features.slint` lists every feature.
 export component KvmView inherits VerticalLayout {
     // The tile that opened the view, for features with more than one tile.
     in property <string> tile;
     in property <string> peer-name;
     spacing: 10px;
     Muted { text: @tr("This feature is not available yet."); }
+}
+
+// One cell of the layout: this screen in the middle, and the other one on a side of it.
+component Cell inherits Rectangle {
+    in property <string> text;
+    in property <bool> filled;
+    in property <bool> chosen;
+    callback clicked();
+    width: 128px;
+    height: 72px;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: chosen ? Theme.accent : Theme.border;
+    background: chosen ? Theme.accent : filled ? Theme.surface-2 : (ta.has-hover ? Theme.surface-2 : transparent);
+    Text {
+        text: root.text;
+        color: chosen ? Theme.on-accent : filled ? Theme.text : Theme.muted;
+        font-weight: chosen || filled ? 700 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+        width: parent.width - 12px;
+        x: 6px;
+    }
+    ta := TouchArea {
+        enabled: !root.filled;
+        mouse-cursor: root.filled ? MouseCursor.default : MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The layout editor (#30, R19.1): where the other screen sits next to this one, and what the
+// shared mouse is doing. src/features/kvm.rs feeds it.
+export component LayoutWindow inherits Window {
+    icon: @image-url("../../../../assets/urdevice-icon-512.png");
+    // The other desktop.
+    in property <string> peer-name;
+    // Where the other screen sits: 0 left, 1 right, 2 top, 3 bottom, -1 not set.
+    in property <int> edge: -1;
+    // The mouse and keyboard are shared with it now.
+    in property <bool> sharing;
+    // The name of the way this computer captures its mouse, empty when it has none.
+    in property <string> backend;
+    // The delay while the mouse is on the other screen, in milliseconds, or -1.
+    in property <int> latency-ms: -1;
+    // The mouse is kept on this screen (hotkey).
+    in property <bool> locked;
+
+    callback set-edge(int);
+
+    title: @tr("UrDevice shared mouse: {}", root.peer-name);
+    preferred-width: 520px;
+    preferred-height: 420px;
+    min-width: 460px;
+    min-height: 380px;
+    background: Theme.surface;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        alignment: start;
+        Text {
+            text: @tr("Where is {}?", root.peer-name);
+            color: Theme.text;
+            font-weight: 700;
+            font-size: Theme.font-body;
+        }
+        Muted {
+            text: @tr("Pick the side of this screen where the other screen sits. Move the mouse over that edge to use the other computer.");
+            wrap: word-wrap;
+        }
+        Rectangle {
+            height: 3 * 72px + 2 * 8px;
+            Rectangle {
+                x: (parent.width - (3 * 128px + 2 * 8px)) / 2;
+                width: 3 * 128px + 2 * 8px;
+                height: parent.height;
+                Cell { x: 136px; y: 0px; text: root.edge == 2 ? root.peer-name : @tr("Above"); chosen: root.edge == 2; clicked => { root.set-edge(2); } }
+                Cell { x: 0px; y: 80px; text: root.edge == 0 ? root.peer-name : @tr("Left"); chosen: root.edge == 0; clicked => { root.set-edge(0); } }
+                Cell { x: 136px; y: 80px; text: @tr("This computer"); filled: true; }
+                Cell { x: 272px; y: 80px; text: root.edge == 1 ? root.peer-name : @tr("Right"); chosen: root.edge == 1; clicked => { root.set-edge(1); } }
+                Cell { x: 136px; y: 160px; text: root.edge == 3 ? root.peer-name : @tr("Below"); chosen: root.edge == 3; clicked => { root.set-edge(3); } }
+            }
+        }
+        if root.edge >= 0: HorizontalLayout {
+            alignment: center;
+            Btn {
+                text: @tr("Not next to this screen");
+                kind: 3;
+                clicked => { root.set-edge(-1); }
+            }
+        }
+        Muted {
+            text: root.backend == ""
+                ? @tr("This computer cannot share its mouse yet. It needs GNOME 45 or newer, KDE Plasma 6.1 or newer, X11, or Windows.")
+                : root.locked ? @tr("The mouse is kept on this screen.")
+                : root.sharing ? @tr("Sharing is on. Ctrl+Alt+G brings the mouse back here. Ctrl+Alt+L keeps it on this screen.")
+                : @tr("Turn on the Shared mouse switch to start. Ctrl+Alt+G brings the mouse back here. Ctrl+Alt+L keeps it on this screen.");
+            wrap: word-wrap;
+        }
+        if root.sharing && root.latency-ms >= 0: Muted {
+            text: @tr("Delay: {} ms", root.latency-ms);
+        }
+    }
 }

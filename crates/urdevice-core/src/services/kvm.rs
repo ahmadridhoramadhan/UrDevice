@@ -321,6 +321,14 @@ impl Kvm {
             .is_some_and(|s| s.away)
     }
 
+    /// True while the pointer is kept on this screen (the lock hotkey).
+    pub fn is_locked(&self) -> bool {
+        lock(&self.shared.state)
+            .sending
+            .as_ref()
+            .is_some_and(|s| s.locked)
+    }
+
     /// True while another desktop controls this one.
     pub fn is_controlled(&self) -> bool {
         lock(&self.shared.state).hosting.is_some()
