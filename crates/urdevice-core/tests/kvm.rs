@@ -274,6 +274,29 @@ fn the_return_hotkey_gives_the_pointer_back_at_once() {
 }
 
 #[test]
+fn what_the_host_still_holds_is_let_go_when_the_pointer_comes_back() {
+    let r = Rig::new();
+    r.share();
+    r.cap_a.events().activated(Edge::Right, 500);
+    wait_until("away", WAIT, || r.kvm_a().is_away());
+    // Ctrl is down, and so is the left button, when the hotkey returns the pointer.
+    r.cap_a.events().key(usage::LEFT_CTRL, true, 0);
+    r.cap_a.events().button(button::LEFT, true);
+    wait_until("held on the host", WAIT, || {
+        r.sink_b.log().contains(&Did::Key(usage::LEFT_CTRL, true))
+    });
+    r.cap_a.events().hotkey(Hotkey::Return);
+    wait_until("let go on the host", WAIT, || {
+        let log = r.sink_b.log();
+        log.contains(&Did::Key(usage::LEFT_CTRL, false))
+            && log.contains(&Did::Pointer(PointerEvent::Button {
+                button: button::LEFT,
+                down: false,
+            }))
+    });
+}
+
+#[test]
 fn a_locked_pointer_does_not_cross() {
     let r = Rig::new();
     r.share();

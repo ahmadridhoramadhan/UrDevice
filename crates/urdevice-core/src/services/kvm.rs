@@ -23,7 +23,7 @@
 //! Everything is released when the activity ends, the session closes, the setting changes to Deny
 //! (R5.5), or the capture fails. Keys and positions are never logged.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -216,6 +216,10 @@ struct Sending {
     next_ping: u32,
     /// Round trips in milliseconds, newest last.
     rtts: VecDeque<f64>,
+    /// Keys and buttons the host holds down for the sender: they are let go when the pointer
+    /// comes back, so a Ctrl held while the hotkey was pressed never stays down there.
+    held_keys: BTreeSet<u32>,
+    held_buttons: BTreeSet<u32>,
 }
 
 /// The host side: a sender controls this desktop.
@@ -371,6 +375,8 @@ impl Kvm {
                 pings: VecDeque::new(),
                 next_ping: 0,
                 rtts: VecDeque::new(),
+                held_keys: BTreeSet::new(),
+                held_buttons: BTreeSet::new(),
             });
         }
         let shared = self.shared.clone();
@@ -526,15 +532,30 @@ impl Shared {
 
     /// The pointer is back on this desktop: the sender side stops forwarding.
     fn come_back(&self, pos: Option<u32>) {
-        let (peer, edge, at) = {
+        let (peer, edge, at, keys, buttons) = {
             let mut st = lock(&self.state);
             let Some(s) = st.sending.as_mut().filter(|s| s.away) else {
                 return;
             };
             s.away = false;
             s.pings.clear();
-            (s.peer, s.edge, pos.unwrap_or(s.left_at))
+            (
+                s.peer,
+                s.edge,
+                pos.unwrap_or(s.left_at),
+                std::mem::take(&mut s.held_keys),
+                std::mem::take(&mut s.held_buttons),
+            )
         };
+        // Let go of what the host still holds.
+        if let Some(input) = self.input() {
+            for k in keys {
+                let _ = input.key(peer, k, false, 0);
+            }
+            for b in buttons {
+                let _ = input.button(peer, b, false);
+            }
+        }
         if let Some(c) = self.capture.get() {
             c.release(edge, at);
         }
@@ -664,6 +685,13 @@ impl KvmCaptureEvents for Shared {
 
     fn button(&self, button: u32, down: bool) {
         if let Some((input, peer)) = self.away_target() {
+            if let Some(s) = lock(&self.state).sending.as_mut() {
+                if down {
+                    s.held_buttons.insert(button);
+                } else {
+                    s.held_buttons.remove(&button);
+                }
+            }
             let _ = input.button(peer, button, down);
         }
     }
@@ -676,6 +704,13 @@ impl KvmCaptureEvents for Shared {
 
     fn key(&self, usage: u32, down: bool, modifiers: u32) {
         if let Some((input, peer)) = self.away_target() {
+            if let Some(s) = lock(&self.state).sending.as_mut() {
+                if down {
+                    s.held_keys.insert(usage);
+                } else {
+                    s.held_keys.remove(&usage);
+                }
+            }
             let _ = input.key(peer, usage, down, modifiers);
         }
     }

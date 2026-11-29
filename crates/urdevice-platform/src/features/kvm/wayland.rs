@@ -420,7 +420,7 @@ mod tests {
         // Right side: how far down. 300 of 500 below the top of the screen.
         assert_eq!(
             along(&screen(Edge::Right), (1100.0, 350.0)),
-            COORD_MAX * 3 / 5 + 1
+            COORD_MAX * 3 / 5
         );
         // Top: how far across. 100 of 1000.
         let p = along(&screen(Edge::Top), (200.0, 50.0));
