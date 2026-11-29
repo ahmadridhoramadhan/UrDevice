@@ -454,8 +454,7 @@ mod tests {
         assert_eq!(B.hit(&[Edge::Right], 1000, 540), None);
         // An edge that is not armed does not trigger.
         assert_eq!(B.hit(&[Edge::Right], 0, 540), None);
-        let (e, pos) = B.hit(&[Edge::Left], 0, 1079).unwrap();
-        assert_eq!((e, pos), (Edge::Left, COORD_MAX));
+        assert_eq!(B.hit(&[Edge::Left], 0, 1079), Some((Edge::Left, COORD_MAX)));
     }
 
     #[test]

@@ -18,18 +18,28 @@ mod windows;
 
 /// The capture of this computer, if there is one.
 pub fn capture() -> Option<Arc<dyn KvmCapture>> {
-    #[cfg(target_os = "linux")]
-    {
-        let on_wayland = std::env::var("XDG_SESSION_TYPE").is_ok_and(|v| v == "wayland")
-            || std::env::var_os("WAYLAND_DISPLAY").is_some();
-        if on_wayland {
-            return wayland::Wayland::new().map(|w| Arc::new(w) as Arc<dyn KvmCapture>);
-        }
+    detect()
+}
+
+#[cfg(target_os = "linux")]
+fn detect() -> Option<Arc<dyn KvmCapture>> {
+    let on_wayland = std::env::var("XDG_SESSION_TYPE").is_ok_and(|v| v == "wayland")
+        || std::env::var_os("WAYLAND_DISPLAY").is_some();
+    if on_wayland {
+        wayland::Wayland::new().map(|w| Arc::new(w) as Arc<dyn KvmCapture>)
+    } else {
+        // X11: XInput2 capture is not built yet.
+        None
     }
-    #[cfg(target_os = "windows")]
-    {
-        return Some(Arc::new(windows::Windows::new()));
-    }
-    #[cfg(not(target_os = "windows"))]
+}
+
+#[cfg(target_os = "windows")]
+fn detect() -> Option<Arc<dyn KvmCapture>> {
+    Some(Arc::new(windows::Windows::new()))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+fn detect() -> Option<Arc<dyn KvmCapture>> {
+    // macOS: a CGEventTap is not built yet.
     None
 }
