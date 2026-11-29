@@ -36,6 +36,8 @@ libloading.workspace = true
 tokio.workspace = true
 # Virtual camera (#28): the v4l2loopback device.
 v4l.workspace = true
+# Shared mouse (#30) on Wayland: libei events from the InputCapture portal.
+reis = { workspace = true, features = ["tokio"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { workspace = true, features = ["apple-native"] }
