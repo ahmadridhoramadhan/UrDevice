@@ -1,0 +1,30 @@
+// Shared mouse and keyboard across desktops (#30, design §18.3). Reference copy of
+// `src/features/kvm.rs`, which is the source of truth. Never reuse or renumber a field. Carried as the
+// body of a `Feature` envelope for service 21. The input events themselves are remote control
+// (input.proto, service 4).
+
+syntax = "proto3";
+package urdevice.v1.kvm;
+
+message Kvm {
+  oneof msg {
+    Enter enter = 1;   // sender -> host
+    Leave leave = 2;   // either way
+    Ping ping = 3;     // sender -> host, to measure the round trip
+    Pong pong = 4;     // host -> sender
+  }
+}
+
+// Sides: 0 left, 1 right, 2 top, 3 bottom. pos: 0..=65535 along the side.
+message Enter {
+  uint32 edge = 1;   // the side of the host's screen the pointer comes in at
+  uint32 pos = 2;
+}
+
+message Ping { uint32 id = 1; }
+message Pong { uint32 id = 1; }
+
+message Leave {
+  uint32 edge = 1;   // the side of the host's screen the pointer leaves at
+  uint32 pos = 2;
+}

@@ -176,6 +176,11 @@ impl Capability {
         )
     }
 
+    /// True for capabilities only a desktop offers: an Android phone has no shared mouse.
+    pub fn desktop_only(self) -> bool {
+        matches!(self, Self::Kvm)
+    }
+
     /// True when an approval starts a running activity that shows the
     /// indicator and Stop button on the host (R5.4). Feature traffic for a
     /// watched capability is accepted only inside such an activity.
@@ -202,7 +207,9 @@ impl Capability {
 
     /// True when a device on `platform` offers the capability as a host.
     pub fn offered_on(self, platform: &str) -> bool {
-        self.shipped() && (!self.android_only() || platform == "android")
+        self.shipped()
+            && (!self.android_only() || platform == "android")
+            && (!self.desktop_only() || platform != "android")
     }
 
     /// Capabilities shown in the settings and sent in the handshake for a
