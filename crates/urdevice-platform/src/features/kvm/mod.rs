@@ -5,6 +5,7 @@
 //! can then only be controlled, and the UI says so (R19.3).
 //!
 //! - Wayland (GNOME 45+, KDE Plasma 6.1+): the InputCapture portal with libei ([`wayland`]).
+//! - Windows: low-level mouse and keyboard hooks ([`windows`]).
 
 use std::sync::Arc;
 
@@ -12,6 +13,8 @@ use urdevice_core::services::kvm::KvmCapture;
 
 #[cfg(target_os = "linux")]
 mod wayland;
+#[cfg(target_os = "windows")]
+mod windows;
 
 /// The capture of this computer, if there is one.
 pub fn capture() -> Option<Arc<dyn KvmCapture>> {
@@ -23,5 +26,10 @@ pub fn capture() -> Option<Arc<dyn KvmCapture>> {
             return wayland::Wayland::new().map(|w| Arc::new(w) as Arc<dyn KvmCapture>);
         }
     }
+    #[cfg(target_os = "windows")]
+    {
+        return Some(Arc::new(windows::Windows::new()));
+    }
+    #[cfg(not(target_os = "windows"))]
     None
 }

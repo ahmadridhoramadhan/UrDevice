@@ -42,6 +42,26 @@ pub fn usage_from_evdev(code: u16) -> Option<u32> {
     .copied()
 }
 
+/// The HID usage of a Windows virtual-key code, the other way round (the shared mouse reads keys
+/// as virtual-key codes and sends HID usages). The lower usage wins when two share a code.
+#[cfg(target_os = "windows")]
+pub fn usage_from_vk(vk: u16, extended: bool) -> Option<u32> {
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+    static MAP: OnceLock<HashMap<(u16, bool), u32>> = OnceLock::new();
+    MAP.get_or_init(|| {
+        let mut m = HashMap::new();
+        for usage in 0x04..=0xE7u32 {
+            if let Some(k) = self::vk(usage) {
+                m.entry(k).or_insert(usage);
+            }
+        }
+        m
+    })
+    .get(&(vk, extended))
+    .copied()
+}
+
 /// The Linux evdev code (`KEY_*`) for a HID usage.
 #[cfg(any(target_os = "linux", test))]
 pub fn evdev(usage: u32) -> Option<u16> {
