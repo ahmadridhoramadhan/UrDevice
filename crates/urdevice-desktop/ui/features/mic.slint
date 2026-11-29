@@ -1,0 +1,90 @@
+// Phone as microphone (#28, T11.5): the desktop view.
+// Rust side: src/features/mic.rs. See docs/dev/adding-a-feature.md.
+import { Theme } from "../theme.slint";
+import { Btn, Muted } from "../widgets.slint";
+
+// The microphone tile is a switch: on while this computer plays the phone's microphone into a virtual
+// microphone. Its gear opens the window of `MicWindow` below, not a page. This stays so
+// `features.slint` lists every feature.
+export component MicView inherits VerticalLayout {
+    in property <string> tile;
+    in property <string> peer-name;
+    spacing: 10px;
+    Muted { text: @tr("This feature is not available yet."); }
+}
+
+// The settings of the phone microphone (#28, R17.4): how much louder it plays, and a level bar.
+// src/features/mic.rs feeds it.
+export component MicWindow inherits Window {
+    icon: @image-url("../../../../assets/urdevice-icon-512.png");
+    // Name of the phone.
+    in property <string> device-name;
+    // The microphone is on: this computer is listening to the phone.
+    in property <bool> on;
+    // How much louder it plays, in percent (100 is as recorded).
+    in property <int> boost: 200;
+    // The loudest sound of the last moment, 0 to 1.
+    in property <float> level: 0;
+
+    callback set-boost(int);
+
+    title: @tr("UrDevice microphone: {}", root.device-name);
+    preferred-width: 440px;
+    preferred-height: 300px;
+    min-width: 380px;
+    min-height: 260px;
+    background: Theme.surface;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        alignment: start;
+        Text {
+            text: @tr("Boost");
+            color: Theme.text;
+            font-weight: 700;
+            font-size: Theme.font-body;
+        }
+        Muted {
+            text: @tr("A phone microphone is made for a voice close to it. Raise the boost if the sound is too quiet.");
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            for b in [100, 200, 300, 400, 600, 800]: Btn {
+                text: (b / 100) + "×";
+                min-width: 48px;
+                kind: root.boost == b ? 0 : 1;
+                clicked => { root.set-boost(b); }
+            }
+        }
+        Text {
+            text: @tr("Level");
+            color: Theme.text;
+            font-weight: 700;
+            font-size: Theme.font-body;
+        }
+        Rectangle {
+            height: 12px;
+            border-radius: 6px;
+            background: Theme.surface-2;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+            Rectangle {
+                x: 0px;
+                width: parent.width * clamp(root.level, 0, 1);
+                height: parent.height;
+                // A bar at the end means the sound clips: lower the boost.
+                background: root.level > 0.95 ? Theme.deny-fg : Theme.accent;
+            }
+        }
+        Muted {
+            text: root.on
+                ? @tr("Speak into the phone. The bar should move, and should not stay at the end.")
+                : @tr("Turn on the microphone to see the level.");
+            wrap: word-wrap;
+        }
+    }
+}
