@@ -23,9 +23,11 @@ use urdevice_proto::features::input::COORD_MAX;
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, GetSystemMetrics, KBDLLHOOKSTRUCT, MSG,
-    MSLLHOOKSTRUCT, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-    SetCursorPos, SetWindowsHookExW, TranslateMessage, WH_KEYBOARD_LL, WH_MOUSE_LL,
+    CallNextHookEx, CreateCursor, DispatchMessageW, GetMessageW, GetSystemMetrics, KBDLLHOOKSTRUCT,
+    MSG, MSLLHOOKSTRUCT, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, SPI_SETCURSORS, SYSTEM_CURSOR_ID, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SetCursorPos, SetSystemCursor, SetWindowsHookExW, SystemParametersInfoW, TranslateMessage,
+    WH_KEYBOARD_LL, WH_MOUSE_LL,
 };
 
 use crate::features::input::keymap;
@@ -48,6 +50,59 @@ const LLKHF_EXTENDED: u32 = 0x01;
 
 const VK_G: u32 = 0x47;
 const VK_L: u32 = 0x4C;
+
+/// Every system cursor shape: normal, I-beam, wait, cross, up, the four resize arrows, move, no,
+/// hand, and working in the background.
+const CURSOR_IDS: [u32; 13] = [
+    32512, 32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650,
+];
+
+/// True while the system cursors are replaced by an invisible one.
+static CURSOR_HIDDEN: AtomicBool = AtomicBool::new(false);
+
+/// Hide the pointer while the mouse is on another computer: it would sit in the middle of the
+/// screen for nothing. Every system cursor shape becomes an empty one. [`show_cursor`] puts them
+/// back from the user's settings, and also runs when the hooks start, in case an earlier run
+/// ended while the cursor was hidden.
+fn hide_cursor() {
+    if CURSOR_HIDDEN.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    // A 32 x 32 cursor: the AND plane all ones and the XOR plane all zeros leave the screen as is.
+    let and_plane = [0xFFu8; 128];
+    let xor_plane = [0u8; 128];
+    for id in CURSOR_IDS {
+        // SAFETY: both planes hold the 128 bytes a 32 x 32 one-bit cursor takes. The system owns
+        // the cursor it is given, so none is freed here.
+        unsafe {
+            if let Ok(cursor) = CreateCursor(
+                None,
+                0,
+                0,
+                32,
+                32,
+                and_plane.as_ptr().cast(),
+                xor_plane.as_ptr().cast(),
+            ) {
+                let _ = SetSystemCursor(cursor, SYSTEM_CURSOR_ID(id));
+            }
+        }
+    }
+}
+
+/// Show the system cursors again.
+fn show_cursor() {
+    CURSOR_HIDDEN.store(false, Ordering::Release);
+    // SAFETY: SPI_SETCURSORS takes no buffer; it reloads the cursors from the user's settings.
+    let _ = unsafe {
+        SystemParametersInfoW(
+            SPI_SETCURSORS,
+            0,
+            None,
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+}
 
 /// The screen: where it starts and how big it is (all screens together).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -213,6 +268,7 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
                             let (cx, cy) = b.center();
                             // SAFETY: SetCursorPos has no preconditions.
                             let _ = unsafe { SetCursorPos(cx, cy) };
+                            hide_cursor();
                             Do::Call(events, vec![Ev::Activated(edge, pos)])
                         }
                         None => Do::Pass,
@@ -337,6 +393,8 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
 
 /// The hook thread: install both hooks and run the message loop that keeps them alive.
 fn hook_thread(failed: Arc<dyn Fn(&str) + Send + Sync>) {
+    // An earlier run may have ended with the cursor hidden.
+    show_cursor();
     // SAFETY: a null module name returns the handle of this program.
     let module = unsafe { GetModuleHandleW(None) }.ok();
     // SAFETY: the procedures are `extern "system"` functions of this program that live as long as
@@ -413,6 +471,7 @@ impl KvmCapture for Windows {
             st.swallowed.clear();
             b
         };
+        show_cursor();
         let (x, y) = b.reappear(edge, pos);
         // SAFETY: SetCursorPos has no preconditions.
         let _ = unsafe { SetCursorPos(x, y) };
@@ -427,6 +486,7 @@ impl KvmCapture for Windows {
             st.captured.take()
         };
         if let Some(b) = b {
+            show_cursor();
             let (x, y) = b.center();
             // SAFETY: SetCursorPos has no preconditions.
             let _ = unsafe { SetCursorPos(x, y) };

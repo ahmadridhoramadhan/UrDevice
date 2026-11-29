@@ -204,6 +204,13 @@ impl KeyboardCapture {
             self.swallowed = Some(token(text));
             return vec![KeyOut::Release];
         }
+        // Windows takes Ctrl+Alt for AltGr. When the layout has no AltGr character on G, the
+        // toolkit gets the control character of Ctrl+G (U+0007) and clears Ctrl and Alt from the
+        // key. Nothing else sends that character without Ctrl, so it is the hotkey.
+        if text == "\u{7}" && !mods.ctrl && !mods.alt && !mods.meta {
+            self.swallowed = Some("g".into());
+            return vec![KeyOut::Release];
+        }
         match class {
             Class::Modifier | Class::Ignored => Vec::new(),
             Class::Composed => vec![KeyOut::Text(text.to_owned())],
@@ -473,6 +480,17 @@ mod tests {
             k.press("g", CTRL),
             vec![key(usage::A + 6, true, modifier::CTRL)]
         );
+    }
+
+    #[test]
+    fn the_release_hotkey_works_when_windows_clears_ctrl_and_alt() {
+        let mut k = KeyboardCapture::default();
+        // Ctrl+Alt+G on a layout without AltGr+G: U+0007 and no modifiers.
+        assert_eq!(k.press("\u{7}", NONE), vec![KeyOut::Release]);
+        assert!(k.release("\u{7}", NONE).is_empty());
+        // The next G is an ordinary key again.
+        assert_eq!(k.press("g", NONE), vec![KeyOut::Text("g".into())]);
+        assert!(k.release("g", NONE).is_empty());
     }
 
     #[test]
