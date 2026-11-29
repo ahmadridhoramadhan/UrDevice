@@ -60,7 +60,7 @@ Linux only. The phone microphone appears as "UrDevice Microphone" (PipeWire) whi
 Turn on **Shared mouse and keyboard** on a computer's page, and use the gear to say which side of this screen the other screen sits on. The other computer approves twice the first time: the shared mouse and remote control.
 
 - **"This computer cannot share its mouse yet":** needs GNOME 45 or newer or KDE Plasma 6.1 or newer on Wayland, or Windows. macOS and X11 can be controlled but cannot share their own mouse yet.
-- **GNOME or KDE asks for permission when you turn it on:** that is the desktop's input capture dialog. Allow it. Each time you turn sharing on, the desktop asks again.
+- **GNOME or KDE asks for permission when you turn it on:** that is the desktop's input capture dialog. Allow it. UrDevice keeps that permission until you quit the app, so the desktop asks once per run. On the computer that is controlled, it asks as soon as the other computer starts sharing, before the pointer arrives.
 - **The pointer does not come back:** press Ctrl+Alt+G on the computer that has the physical mouse. For the pointer to come back by itself, the other computer must be able to watch its own edge (Wayland or Windows).
 - **The pointer stays on this screen:** Ctrl+Alt+L keeps it on this screen. Press it again to let it cross.
 - **Windows:** programs that run as administrator do not receive shared input unless UrDevice runs as administrator too.

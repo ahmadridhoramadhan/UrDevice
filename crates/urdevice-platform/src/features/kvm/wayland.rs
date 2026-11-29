@@ -2,7 +2,9 @@
 //! (spike T10.1, design §18.3).
 //!
 //! GNOME 45 or newer and KDE Plasma 6.1 or newer implement the portal; the desktop asks the user
-//! once when capture starts. The service arms the edges it needs; this back-end puts a pointer
+//! once per session. The session is opened by the first need (or early, by `prepare`) and then
+//! kept until the app quits, so turning sharing off and on does not ask again. The service arms
+//! the edges it needs; this back-end puts a pointer
 //! barrier on that edge of every screen. When the pointer pushes through one, the compositor
 //! hands the mouse and keyboard to this program as libei events (`reis` reads them), until
 //! [`KvmCapture::release`] gives them back with a hint where the pointer reappears. Barriers
@@ -34,6 +36,8 @@ enum Cmd {
     Arm(Vec<Edge>, Arc<dyn KvmCaptureEvents>),
     Release(Edge, u32),
     Disarm,
+    /// Open the portal session now, so the desktop's question comes before the pointer needs it.
+    Prepare,
 }
 
 pub(super) struct Wayland {
@@ -77,21 +81,40 @@ impl KvmCapture for Wayland {
     fn disarm(&self) {
         let _ = self.tx.send(Cmd::Disarm);
     }
+
+    fn prepare(&self) {
+        let _ = self.tx.send(Cmd::Prepare);
+    }
 }
 
-/// The thread's loop: wait for edges to watch, run a session for them, and start over.
+/// The thread's loop: wait for the first reason to open the portal, then keep that one session
+/// for as long as it lives. The desktop asks the user once per session, so the session is not
+/// closed when the edges go away (it is only disabled): switching the shared mouse off and on,
+/// or being controlled again, does not ask again. A session that ended (an error, the compositor)
+/// is opened afresh by the next arm.
 async fn run(mut rx: UnboundedReceiver<Cmd>) {
+    let mut events: Option<Arc<dyn KvmCaptureEvents>> = None;
     loop {
-        let (edges, events) = loop {
+        let edges = loop {
             match rx.recv().await {
-                Some(Cmd::Arm(e, ev)) if !e.is_empty() => break (e, ev),
+                Some(Cmd::Arm(e, ev)) => {
+                    events = Some(ev);
+                    if !e.is_empty() {
+                        break e;
+                    }
+                }
+                Some(Cmd::Prepare) => break Vec::new(),
                 Some(_) => {}
                 None => return,
             }
         };
-        if let Err(why) = session(&mut rx, edges, events.clone()).await {
+        let mut armed = !edges.is_empty();
+        if let Err(why) = session(&mut rx, edges, &mut events, &mut armed).await {
             tracing::info!(reason = %why, "wayland input capture ended");
-            events.failed(&why);
+            // Opening the portal early (and answering No) is not a failure of anything armed.
+            if armed && let Some(ev) = &events {
+                ev.failed(&why);
+            }
         }
     }
 }
@@ -253,18 +276,23 @@ impl Keys {
     }
 }
 
-/// One portal session for `edges`, until the service disarms it or something fails.
+/// One portal session. It starts with `edges` (none when only opened early) and then follows
+/// the arms: the barriers change, or the session is disabled when no edge is wanted. It ends only
+/// when the thread's channel closes or something fails.
 async fn session(
     rx: &mut UnboundedReceiver<Cmd>,
     mut edges: Vec<Edge>,
-    events: Arc<dyn KvmCaptureEvents>,
+    events: &mut Option<Arc<dyn KvmCaptureEvents>>,
+    armed: &mut bool,
 ) -> std::result::Result<(), String> {
     let why = |e: ashpd::Error| e.to_string();
     let ic = InputCapture::new().await.map_err(why)?;
+    tracing::info!("wayland input capture: asking the desktop for a session");
     let (session, _caps) = ic
         .create_session(None, Capabilities::Keyboard | Capabilities::Pointer)
         .await
         .map_err(why)?;
+    tracing::info!("wayland input capture: session open");
     let eis = ic.connect_to_eis(&session).await.map_err(why)?;
     let context = ei::Context::new(UnixStream::from(eis)).map_err(|e| e.to_string())?;
     let (_connection, mut eis_events) = context
@@ -280,47 +308,73 @@ async fn session(
     let mut barrier_edges: Vec<Edge> = Vec::new();
     let mut captured: Option<Captured> = None;
     let mut keys = Keys::default();
-    let mut dirty = true;
+    let mut dirty = !edges.is_empty();
+    // When this thread last disabled the session itself: its `Disabled` signal is not a failure.
+    let mut own_disable: Option<std::time::Instant> = None;
+    let mut enabled = false;
 
     loop {
         if dirty {
-            // New barriers need a disabled session (the portal's rule).
-            let _ = ic.disable(&session).await;
-            let zones = ic
-                .zones(&session)
-                .await
-                .map_err(why)?
-                .response()
-                .map_err(|e| e.to_string())?;
-            let (barriers, map) = barriers_for(zones.regions(), &edges);
-            let resp = ic
-                .set_pointer_barriers(&session, &barriers, zones.zone_set())
-                .await
-                .map_err(why)?
-                .response()
-                .map_err(|e| e.to_string())?;
-            let failed: Vec<u32> = resp.failed_barriers().iter().map(|b| b.get()).collect();
-            placed = map
-                .into_iter()
-                .filter(|(id, _)| !failed.contains(id))
-                .collect();
-            if placed.is_empty() {
-                return Err("no_barrier".into());
-            }
-            ic.enable(&session).await.map_err(why)?;
-            barrier_edges.clone_from(&edges);
             dirty = false;
+            // New barriers need a disabled session (the portal's rule).
+            if enabled {
+                let _ = ic.disable(&session).await;
+                own_disable = Some(std::time::Instant::now());
+                enabled = false;
+            }
+            barrier_edges.clear();
+            placed.clear();
+            if !edges.is_empty() {
+                let zones = ic
+                    .zones(&session)
+                    .await
+                    .map_err(why)?
+                    .response()
+                    .map_err(|e| e.to_string())?;
+                let (barriers, map) = barriers_for(zones.regions(), &edges);
+                let resp = ic
+                    .set_pointer_barriers(&session, &barriers, zones.zone_set())
+                    .await
+                    .map_err(why)?
+                    .response()
+                    .map_err(|e| e.to_string())?;
+                let failed: Vec<u32> = resp.failed_barriers().iter().map(|b| b.get()).collect();
+                placed = map
+                    .into_iter()
+                    .filter(|(id, _)| !failed.contains(id))
+                    .collect();
+                tracing::info!(
+                    screens = zones.regions().len(),
+                    barriers = barriers.len(),
+                    refused = failed.len(),
+                    "wayland input capture: barriers set"
+                );
+                if placed.is_empty() {
+                    return Err("no_barrier".into());
+                }
+                ic.enable(&session).await.map_err(why)?;
+                enabled = true;
+                barrier_edges.clone_from(&edges);
+                tracing::info!("wayland input capture: watching the edge");
+            }
         }
 
         tokio::select! {
             cmd = rx.recv() => match cmd {
-                None => return Ok(()),
+                None => {
+                    let _ = ic.disable(&session).await;
+                    let _ = session.close().await;
+                    return Ok(());
+                }
+                Some(Cmd::Prepare) => {}
                 Some(Cmd::Arm(e, ev)) => {
-                    let _ = ev;
-                    if e.is_empty() {
-                        let _ = ic.disable(&session).await;
-                        let _ = session.close().await;
-                        return Ok(());
+                    *events = Some(ev);
+                    *armed = !e.is_empty();
+                    if e.is_empty()
+                        && let Some(c) = captured.take()
+                    {
+                        let at = reappear(&c.placed, c.placed.edge, COORD_MAX / 2);
+                        let _ = ic.release(&session, c.activation_id, Some(at)).await;
                     }
                     if e != barrier_edges {
                         edges = e;
@@ -328,19 +382,22 @@ async fn session(
                     }
                 }
                 Some(Cmd::Disarm) => {
+                    *armed = false;
                     if let Some(c) = captured.take() {
                         let at = reappear(&c.placed, c.placed.edge, COORD_MAX / 2);
                         let _ = ic.release(&session, c.activation_id, Some(at)).await;
                     }
-                    let _ = ic.disable(&session).await;
-                    let _ = session.close().await;
-                    return Ok(());
+                    if !barrier_edges.is_empty() {
+                        edges.clear();
+                        dirty = true;
+                    }
                 }
                 Some(Cmd::Release(edge, pos)) => {
                     if let Some(c) = captured.take() {
                         let at = reappear(&c.placed, edge, pos);
                         let _ = ic.release(&session, c.activation_id, Some(at)).await;
                         keys = Keys::default();
+                        tracing::info!("wayland input capture: pointer given back");
                     }
                 }
             },
@@ -355,10 +412,18 @@ async fn session(
                 let cursor = a.cursor_position().unwrap_or((p.x as f32, p.y as f32));
                 captured = Some(Captured { activation_id: a.activation_id(), placed: p });
                 keys = Keys::default();
-                events.activated(p.edge, along(&p, cursor));
+                tracing::info!(edge = ?p.edge, "wayland input capture: pointer reached the edge");
+                if let Some(ev) = events.as_ref() {
+                    ev.activated(p.edge, along(&p, cursor));
+                }
             }
-            Some(_) = disabled.next() => return Err("disabled".into()),
-            Some(_) = zones_changed.next() => dirty = true,
+            Some(_) = disabled.next() => {
+                let ours = own_disable.is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(500));
+                if !ours {
+                    return Err("disabled".into());
+                }
+            }
+            Some(_) = zones_changed.next() => dirty = !edges.is_empty(),
             Some(ev) = eis_events.next() => {
                 let ev = ev.map_err(|e| e.to_string())?;
                 match ev {
@@ -374,27 +439,32 @@ async fn session(
                     }
                     EiEvent::Disconnected(_) => return Err("disconnected".into()),
                     _ if captured.is_none() => {}
-                    EiEvent::PointerMotion(m) => {
-                        let (dx, dy) = keys.motion(m.dx, m.dy);
-                        if dx != 0 || dy != 0 {
-                            events.motion(dx, dy);
+                    ev => {
+                        let Some(events) = events.as_ref() else { continue };
+                        match ev {
+                            EiEvent::PointerMotion(m) => {
+                                let (dx, dy) = keys.motion(m.dx, m.dy);
+                                if dx != 0 || dy != 0 {
+                                    events.motion(dx, dy);
+                                }
+                            }
+                            EiEvent::Button(b) => {
+                                if let Some(btn) = button_of(b.button) {
+                                    events.button(btn, b.state == ei::button::ButtonState::Press);
+                                }
+                            }
+                            EiEvent::ScrollDiscrete(s) => events.scroll(s.discrete_dx, s.discrete_dy),
+                            EiEvent::KeyboardKey(k) => {
+                                let down = k.state == ei::keyboard::KeyState::Press;
+                                match keys.key(k.key, down) {
+                                    (Some(hot), _) => events.hotkey(hot),
+                                    (None, Some((usage, down))) => events.key(usage, down, 0),
+                                    (None, None) => {}
+                                }
+                            }
+                            _ => {}
                         }
                     }
-                    EiEvent::Button(b) => {
-                        if let Some(btn) = button_of(b.button) {
-                            events.button(btn, b.state == ei::button::ButtonState::Press);
-                        }
-                    }
-                    EiEvent::ScrollDiscrete(s) => events.scroll(s.discrete_dx, s.discrete_dy),
-                    EiEvent::KeyboardKey(k) => {
-                        let down = k.state == ei::keyboard::KeyState::Press;
-                        match keys.key(k.key, down) {
-                            (Some(hot), _) => events.hotkey(hot),
-                            (None, Some((usage, down))) => events.key(usage, down, 0),
-                            (None, None) => {}
-                        }
-                    }
-                    _ => {}
                 }
             }
         }

@@ -167,6 +167,11 @@ pub trait KvmCapture: Send + Sync {
 
     /// Stop watching and give everything back.
     fn disarm(&self);
+
+    /// Get ready to arm: where the desktop asks the user before it lets a program capture input
+    /// (Wayland), ask now, while the user is waiting for it, not when the pointer is at the edge.
+    /// Does nothing when asked again or when there is nothing to ask.
+    fn prepare(&self) {}
 }
 
 /// What the UI listens to. Called from core threads: hand work to the UI thread.
@@ -360,6 +365,10 @@ impl Kvm {
         if !ctx.peer_offers(peer) {
             return Err(CoreError::Refused("unsupported".into()));
         }
+        // Where the desktop asks before it lets this program capture input, ask now.
+        if let Some(c) = self.shared.capture.get() {
+            c.prepare();
+        }
         {
             let mut st = lock(&self.shared.state);
             if st.sending.is_some() {
@@ -482,6 +491,10 @@ impl Shared {
         self.rearm();
         self.notify(|ev| ev.sharing(peer, true));
         if let (Some(me), Some(ctx)) = (self.arc(), self.ctx.get()) {
+            // A first ping lets the host open its capture early (a desktop that asks the user
+            // for it asks now, not when the pointer arrives). Id 0 is never a measured one.
+            let first = WireKvm::from(Msg::Ping(Ping { id: 0 }));
+            let _ = ctx.send(peer, Direction::ToHost, activity, &first);
             let ctx = ctx.clone();
             ctx.clone().spawn(ping_loop(me, ctx, peer, activity));
         }
@@ -652,6 +665,9 @@ impl KvmCaptureEvents for Shared {
             Act::Cross(peer, activity) => {
                 let Some(input) = self.input().filter(|i| i.is_active(peer)) else {
                     // Remote control is not up yet: stay here.
+                    tracing::info!(
+                        "shared input: the pointer reached the edge, remote control is not up"
+                    );
                     if let Some(s) = lock(&self.state).sending.as_mut() {
                         s.away = false;
                     }
@@ -811,6 +827,11 @@ impl Shared {
                 }
             }
             Msg::Ping(p) => {
+                if p.id == 0
+                    && let Some(c) = self.capture.get()
+                {
+                    c.prepare();
+                }
                 if let Some(ctx) = self.ctx.get() {
                     let m = WireKvm::from(Msg::Pong(Pong { id: p.id }));
                     let _ = ctx.send(peer, Direction::ToController, activity, &m);
