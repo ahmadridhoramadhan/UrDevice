@@ -17,6 +17,7 @@ mod windows;
 
 /// One notification as an adapter read it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(any(target_os = "linux", target_os = "windows")), allow(dead_code))]
 pub(crate) struct Entry {
     /// Stable while the notification is shown.
     pub key: String,
@@ -29,6 +30,7 @@ pub(crate) struct Entry {
 }
 
 /// The notifications to send, newest first, from `entries` in any order.
+#[cfg_attr(not(any(target_os = "linux", target_os = "windows")), allow(dead_code))]
 pub(crate) fn state_of(mut entries: Vec<Entry>) -> NotifyState {
     entries.sort_by_key(|e| std::cmp::Reverse(e.posted_ms));
     entries.truncate(urdevice_core::services::notify::MAX_ITEMS);
