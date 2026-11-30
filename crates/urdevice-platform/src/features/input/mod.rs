@@ -127,6 +127,10 @@ impl DesktopInput {
     fn emulate_absolute(&self, x: u32, y: u32) -> Result<()> {
         let mut a = lock(&self.absolute);
         let Some((w, h)) = a.size else {
+            static TOLD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !TOLD.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                tracing::warn!("the pointer cannot be placed: the display size is not known");
+            }
             return Err(CoreError::unsupported("input", "absolute-without-size"));
         };
         let now = Instant::now();
@@ -141,6 +145,9 @@ impl DesktopInput {
                         dy: -(h * 2.0) as i32,
                     })
                 })?;
+                // Let the compositor finish the corner step before the next one starts.
+                std::thread::sleep(Duration::from_millis(30));
+                tracing::info!("pointer placed by steps: from the corner of a {w}x{h} display");
                 (0.0, 0.0)
             }
         };
@@ -237,6 +244,12 @@ impl InputSink for DesktopInput {
                 PermStatus::Unavailable
             }
         }
+    }
+
+    fn display_size(&self) -> Option<(u32, u32)> {
+        lock(&self.absolute)
+            .size
+            .map(|(w, h)| (w.round() as u32, h.round() as u32))
     }
 
     fn pointer(&self, _grant: &Grant, e: &PointerEvent) -> Result<()> {

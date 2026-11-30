@@ -252,7 +252,10 @@ pub(super) fn host_status(peer: DeviceId, status: HostStatus) {
         if r.peer == peer {
             // A phone shows its own pointer, so its window moves by distance too (like a
             // touchpad). A screen window shows the picture and keeps absolute positions.
-            r.by_distance = host_moves_by_distance(&status.backend)
+            // A host that places the pointer by steps still takes positions when it knows its
+            // display size, and a window that shows the picture is best with positions.
+            let can_place = status.display.is_some_and(|(w, h)| w > 0 && h > 0);
+            r.by_distance = (host_moves_by_distance(&status.backend) && !(r.screen && can_place))
                 || (status.backend == "android" && !r.screen);
             r.rel.leave();
             if r.grabbed.get() {
