@@ -55,14 +55,14 @@ impl NotifyHost for Listener {
         };
         let allowed = listener
             .RequestAccessAsync()
-            .and_then(|op| op.get())
+            .and_then(|op| op.join())
             .is_ok_and(|s| s == UserNotificationListenerAccessStatus::Allowed);
         if !allowed {
             return unavailable("listener_permission");
         }
         let Ok(list) = listener
             .GetNotificationsAsync(NotificationKinds::Toast)
-            .and_then(|op| op.get())
+            .and_then(|op| op.join())
         else {
             return unavailable("unsupported");
         };
