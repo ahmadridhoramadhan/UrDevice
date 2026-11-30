@@ -168,11 +168,11 @@ impl Capability {
     }
 
     /// True for capabilities only an Android host offers. Notifications are
-    /// listed until desktop → Android mirroring (R18.1) is built.
+    /// offered by Android, Windows, and Linux hosts ([`Capability::offered_on`]).
     pub fn android_only(self) -> bool {
         matches!(
             self,
-            Self::Gallery | Self::Camera | Self::Mic | Self::Telephony | Self::Notify
+            Self::Gallery | Self::Camera | Self::Mic | Self::Telephony
         )
     }
 
@@ -210,6 +210,8 @@ impl Capability {
         self.shipped()
             && (!self.android_only() || platform == "android")
             && (!self.desktop_only() || platform != "android")
+            // macOS cannot read the notifications of other apps (R18.1).
+            && (self != Self::Notify || platform != "macos")
     }
 
     /// Capabilities shown in the settings and sent in the handshake for a
