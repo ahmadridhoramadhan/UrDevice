@@ -13,6 +13,7 @@
 //! Pictures are never stored or logged.
 
 pub mod mic;
+pub mod mic_host;
 
 #[cfg(target_os = "linux")]
 mod linux;

@@ -236,6 +236,10 @@ impl Feature for Mic {
         let Some(svc) = ctx.node.service::<MicService>() else {
             return;
         };
+        // This computer's own microphone, for other devices (Linux and Windows).
+        if let Some(host) = urdevice_platform::features::webcam::mic_host::host() {
+            svc.host.set(host);
+        }
         let out: Out = Arc::default();
         let shared = Arc::new(Shared {
             gain: AtomicU32::new(svc.gain_percent()),

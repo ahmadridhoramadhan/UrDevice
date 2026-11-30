@@ -167,13 +167,10 @@ impl Capability {
         matches!(self, Self::Terminal | Self::FsWrite)
     }
 
-    /// True for capabilities only an Android host offers. Notifications are
-    /// offered by Android, Windows, and Linux hosts ([`Capability::offered_on`]).
+    /// True for capabilities only an Android host offers. Notifications and the
+    /// camera, and the microphone are also offered by Windows and Linux hosts ([`Capability::offered_on`]).
     pub fn android_only(self) -> bool {
-        matches!(
-            self,
-            Self::Gallery | Self::Camera | Self::Mic | Self::Telephony
-        )
+        matches!(self, Self::Gallery | Self::Telephony)
     }
 
     /// True for capabilities only a desktop offers: an Android phone has no shared mouse.
@@ -210,8 +207,8 @@ impl Capability {
         self.shipped()
             && (!self.android_only() || platform == "android")
             && (!self.desktop_only() || platform != "android")
-            // macOS cannot read the notifications of other apps (R18.1).
-            && (self != Self::Notify || platform != "macos")
+            // macOS cannot read the notifications of other apps (R18.1), and has no camera host yet.
+            && (!matches!(self, Self::Notify | Self::Camera | Self::Mic) || platform != "macos")
     }
 
     /// Capabilities shown in the settings and sent in the handshake for a

@@ -34,7 +34,7 @@ use urdevice_core::services::screen::{
 };
 use urdevice_core::{Capability, CoreError};
 use urdevice_media::{AutoEncoder, Backend, BgraFrame, EncoderSettings, H264Decoder, RgbaFrame};
-use urdevice_platform::features::screen::{self as capture, CaptureHandle, Frame, FrameHandler};
+use urdevice_platform::features::screen::{self as capture, Frame, FrameHandler};
 
 use super::{Feature, FeatureCtx, TileSpec};
 use crate::ui::{MainWindow, ScreenFeature};
@@ -79,31 +79,39 @@ impl ScreenHost for DesktopHost {
             display = display_id,
             "sharing this screen"
         );
-        let shared = Arc::new(Pipe {
-            sink,
-            mailbox: Mutex::new(None),
-            cv: Condvar::new(),
-            stopped: AtomicBool::new(false),
-            keyframe: AtomicBool::new(true),
-            target: Mutex::new(target),
-            epoch: Instant::now(),
-            due_ns: AtomicU64::new(0),
-        });
+        let shared = new_pipe(sink, target);
         let handle = capture::start(display_id, target.fps, shared.clone())?;
-        let worker = shared.clone();
-        std::thread::Builder::new()
-            .name("screen-encoder".into())
-            .spawn(move || encode_loop(&worker))
-            .map_err(|_| CoreError::Refused("capture_failed".into()))?;
-        Ok(Arc::new(Pipeline {
-            pipe: shared,
-            handle: Mutex::new(Some(handle)),
-        }))
+        spawn_encoder(&shared)?;
+        Ok(Arc::new(Pipeline::new(shared, Box::new(handle))))
     }
 }
 
+/// A pipe for frames of one capture (a screen or a camera) into the core's `sink`.
+pub(super) fn new_pipe(sink: Arc<dyn FrameSink>, target: VideoTarget) -> Arc<Pipe> {
+    Arc::new(Pipe {
+        sink,
+        mailbox: Mutex::new(None),
+        cv: Condvar::new(),
+        stopped: AtomicBool::new(false),
+        keyframe: AtomicBool::new(true),
+        target: Mutex::new(target),
+        epoch: Instant::now(),
+        due_ns: AtomicU64::new(0),
+    })
+}
+
+/// Start the thread that encodes what the pipe is handed.
+pub(super) fn spawn_encoder(pipe: &Arc<Pipe>) -> urdevice_core::Result<()> {
+    let worker = pipe.clone();
+    std::thread::Builder::new()
+        .name("screen-encoder".into())
+        .spawn(move || encode_loop(&worker))
+        .map(|_| ())
+        .map_err(|_| CoreError::Refused("capture_failed".into()))
+}
+
 /// State shared by the capture back-end, the encoder thread, and the core.
-struct Pipe {
+pub(super) struct Pipe {
     sink: Arc<dyn FrameSink>,
     mailbox: Mutex<Option<Frame>>,
     cv: Condvar,
@@ -235,9 +243,20 @@ fn encode_loop(p: &Pipe) {
     }
 }
 
-struct Pipeline {
+/// What the core controls: the pipe, and whatever keeps the OS capture running.
+pub(super) struct Pipeline {
     pipe: Arc<Pipe>,
-    handle: Mutex<Option<CaptureHandle>>,
+    handle: Mutex<Option<Box<dyn Send>>>,
+}
+
+impl Pipeline {
+    /// `keep_alive` stops the OS capture when it is dropped.
+    pub(super) fn new(pipe: Arc<Pipe>, keep_alive: Box<dyn Send>) -> Self {
+        Self {
+            pipe,
+            handle: Mutex::new(Some(keep_alive)),
+        }
+    }
 }
 
 impl Capture for Pipeline {

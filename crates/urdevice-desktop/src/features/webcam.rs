@@ -780,6 +780,8 @@ impl Feature for Webcam {
             return;
         };
         let svc = camera.screen().clone();
+        // This computer's own cameras, for other devices (Linux and Windows).
+        svc.host.set(Arc::new(super::camhost::CameraHost));
         let (tx, rx) = sync_channel(DECODE_QUEUE);
         let dec = Arc::new(Dec {
             tx,

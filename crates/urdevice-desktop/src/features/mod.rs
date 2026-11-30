@@ -18,6 +18,7 @@ mod list;
 mod adb;
 mod automations;
 mod bluetooth;
+mod camhost;
 mod clip_history;
 mod clipboard;
 mod display;
