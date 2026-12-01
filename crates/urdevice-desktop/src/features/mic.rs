@@ -35,6 +35,8 @@ mod note {
     pub const NOT_AVAILABLE: i32 = 20;
     pub const NOT_INSTALLED: i32 = 21;
     pub const VIRTUAL_FAILED: i32 = 22;
+    /// The Windows cable (VB-Audio) is missing: its own text, with the steps.
+    pub const NOT_INSTALLED_WINDOWS: i32 = 23;
 }
 
 /// The note for a reason the core or the phone gave.
@@ -144,6 +146,7 @@ impl MicEvents for Events {
             Err(e) => {
                 let kind = match e {
                     VirtualMicError::NotAvailable => note::NOT_AVAILABLE,
+                    VirtualMicError::NotInstalled if cfg!(windows) => note::NOT_INSTALLED_WINDOWS,
                     VirtualMicError::NotInstalled => note::NOT_INSTALLED,
                     VirtualMicError::Failed(_) => note::VIRTUAL_FAILED,
                 };

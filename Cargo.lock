@@ -7677,6 +7677,7 @@ dependencies = [
  "tracing",
  "urdevice-core",
  "urdevice-proto",
+ "urdevice-vcam-source",
  "uuid",
  "v4l",
  "windows",
@@ -7691,6 +7692,14 @@ version = "0.1.0"
 dependencies = [
  "prost",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "urdevice-vcam-source"
+version = "0.1.0"
+dependencies = [
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

@@ -10,7 +10,10 @@
 //! arguments are fixed; nothing from the network reaches a command line. The pipe is made small
 //! and non-blocking, so a stall drops chunks instead of piling them up as delay. The modules
 //! and the player go away when the microphone is dropped; modules a crash left behind are
-//! removed on the next open. Windows and macOS need a virtual audio driver that is not built yet
+//! removed on the next open.
+//!
+//! Windows plays into the "CABLE Input" device of VB-Audio Virtual Cable, the driver the user
+//! installs ([`wasapi`]). macOS needs a virtual audio driver that is not built yet
 //! ([`VirtualMicError::NotAvailable`]).
 //!
 //! Audio is never stored or logged.
@@ -18,9 +21,10 @@
 /// Why no virtual microphone could be opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VirtualMicError {
-    /// This OS has no virtual microphone yet (Windows, macOS).
+    /// This OS has no virtual microphone yet (macOS).
     NotAvailable,
-    /// `pw-cat` or `pactl` is not installed.
+    /// The virtual microphone's software is missing: `pw-cat` and `pactl` on Linux, or the
+    /// VB-Audio cable on Windows.
     NotInstalled,
     /// The player did not start.
     Failed(String),
@@ -30,13 +34,14 @@ impl std::fmt::Display for VirtualMicError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NotAvailable => f.write_str("no virtual microphone on this system"),
-            Self::NotInstalled => f.write_str("pw-cat or pactl is not installed"),
+            Self::NotInstalled => f.write_str("the virtual microphone's software is not installed"),
             Self::Failed(why) => write!(f, "the virtual microphone failed: {why}"),
         }
     }
 }
 
 impl std::error::Error for VirtualMicError {}
+
 
 /// Boost 16-bit little-endian PCM by `percent` (100 is no change). A sample that would pass the
 /// range stays at its limit (it clips, it does not wrap). A trailing odd byte is left alone.
@@ -66,11 +71,18 @@ pub fn open_virtual_mic() -> Result<Box<dyn VirtualMic>, VirtualMicError> {
     {
         linux::open()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        wasapi::open()
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         Err(VirtualMicError::NotAvailable)
     }
 }
+
+#[cfg(windows)]
+mod wasapi;
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -293,7 +305,11 @@ mod tests {
 
     #[test]
     fn errors_read_as_text() {
-        assert!(VirtualMicError::NotInstalled.to_string().contains("pactl"));
+        assert!(
+            VirtualMicError::NotInstalled
+                .to_string()
+                .contains("not installed")
+        );
         assert!(
             VirtualMicError::Failed("x".into())
                 .to_string()

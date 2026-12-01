@@ -48,12 +48,12 @@ The phone camera always shows in its UrDevice window. To use it in a call app, t
   ```
 
   To load it at every start, put `v4l2loopback` in `/etc/modules-load.d/urdevice.conf` and the options in `/etc/modprobe.d/urdevice.conf` (`options v4l2loopback devices=1 video_nr=10 card_label="UrDevice Camera" exclusive_caps=1`). With Secure Boot on, the module needs a signing key. The camera shows up in other apps only while a phone camera window is streaming.
-- **Windows and macOS:** there is no virtual camera yet (Windows 11 needs a registered media source, macOS a signed Camera Extension). The camera shows in its UrDevice window only.
+- **Windows 11:** the camera needs the UrDevice media source registered once, as administrator. Open PowerShell as administrator and run `regsvr32 "<folder of urdevice.exe>\urdevice_vcam_source.dll"`. To remove it, run the same command with `/u`. Windows 10 and macOS have no virtual camera yet (macOS needs a signed Camera Extension). There the camera shows in its UrDevice window only.
 - **Picture turned the wrong way:** hold the phone sideways, or press **Rotate** in the camera window.
 
 ## Webcam: the microphone
 
-Linux only. The phone microphone appears as "UrDevice Microphone" (PipeWire) while the microphone switch is on, and goes away when it is off. It needs `pw-cat` (package `pipewire-utils`) and `pactl` (package `pulseaudio-utils`). If you hear nothing, check that the phone allowed the microphone and that the microphone is not muted in the app. On Windows and macOS the microphone is not available yet, because a virtual audio driver is needed.
+Linux and Windows. The phone microphone appears as "UrDevice Microphone" (PipeWire) while the microphone switch is on, and goes away when it is off. On Linux it needs `pw-cat` (package `pipewire-utils`) and `pactl` (package `pulseaudio-utils`). On Windows it needs VB-Audio Virtual Cable, which UrDevice does not include: install it from vb-audio.com, then the phone plays into "CABLE Input" and apps record from "CABLE Output". If you hear nothing, check that the phone allowed the microphone and that the microphone is not muted in the app. On macOS the microphone is not available yet, because a virtual audio driver is needed.
 
 ## Shared mouse and keyboard
 
