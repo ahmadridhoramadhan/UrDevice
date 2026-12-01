@@ -20,6 +20,22 @@ mod windows;
 #[cfg_attr(not(any(target_os = "linux", target_os = "windows")), allow(dead_code))]
 const CHUNK_BYTES: usize = 48_000 / 50 * 2;
 
+/// True when this computer has a microphone to share.
+pub fn has_input() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        linux::has_input()
+    }
+    #[cfg(target_os = "windows")]
+    {
+        windows::has_input()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    {
+        false
+    }
+}
+
 /// The microphone host of this OS, or `None` where there is none (macOS).
 pub fn host() -> Option<Arc<dyn MicHost>> {
     #[cfg(target_os = "linux")]

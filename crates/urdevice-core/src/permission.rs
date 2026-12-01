@@ -6,6 +6,7 @@
 
 use std::fmt;
 use std::str::FromStr;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use urdevice_proto::WireMode;
 
@@ -69,6 +70,10 @@ pub enum Mode {
     /// Refuse.
     Deny,
 }
+
+/// The capabilities this computer cannot offer for lack of hardware, as a bit set over
+/// [`Capability::ALL`].
+static ABSENT: AtomicU32 = AtomicU32::new(0);
 
 impl Capability {
     /// Every capability, in the order the UI lists them.
@@ -202,9 +207,26 @@ impl Capability {
         Self::RELEASE_1.contains(&self) || crate::services::shipped(self)
     }
 
+    /// Say that this computer lacks the hardware the capability needs (a camera, a
+    /// microphone). It then does not offer it: other devices do not list it and the
+    /// settings do not show it. Set once at start, before the node starts.
+    pub fn set_hardware_absent(self, absent: bool) {
+        let bit = self.absent_bit();
+        if absent {
+            ABSENT.fetch_or(bit, Ordering::Relaxed);
+        } else {
+            ABSENT.fetch_and(!bit, Ordering::Relaxed);
+        }
+    }
+
+    fn absent_bit(self) -> u32 {
+        1u32 << (Self::ALL.iter().position(|c| *c == self).unwrap_or(31) % 32)
+    }
+
     /// True when a device on `platform` offers the capability as a host.
     pub fn offered_on(self, platform: &str) -> bool {
         self.shipped()
+            && ABSENT.load(Ordering::Relaxed) & self.absent_bit() == 0
             && (!self.android_only() || platform == "android")
             && (!self.desktop_only() || platform != "android")
             // macOS cannot read the notifications of other apps (R18.1), and has no camera host yet.

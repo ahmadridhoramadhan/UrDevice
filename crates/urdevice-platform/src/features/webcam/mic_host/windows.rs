@@ -10,8 +10,9 @@ use urdevice_core::services::mic::{MicCapture, MicHost, MicSink};
 use urdevice_core::{CoreError, Result};
 use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioCaptureClient, IAudioClient,
-    IMMDeviceEnumerator, MMDeviceEnumerator, WAVE_FORMAT_PCM, WAVEFORMATEX, eCapture, eConsole,
+    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE_ACTIVE, IAudioCaptureClient,
+    IAudioClient, IMMDeviceEnumerator, MMDeviceEnumerator, WAVE_FORMAT_PCM, WAVEFORMATEX, eCapture,
+    eConsole,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
@@ -20,6 +21,18 @@ use windows::Win32::System::Com::{
 use super::CHUNK_BYTES;
 
 pub(super) struct Recorder;
+
+/// True when Windows has an active capture device.
+pub(super) fn has_input() -> bool {
+    // SAFETY: COM calls on this thread, which was set up for them.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+            .and_then(|e| e.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE))
+            .and_then(|list| list.GetCount())
+            .is_ok_and(|n| n > 0)
+    }
+}
 
 struct Running {
     stopped: Arc<AtomicBool>,

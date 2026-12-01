@@ -259,6 +259,10 @@ impl App {
         {
             cfg.quic_port = port;
         }
+        // A computer without a camera or a microphone does not offer them to other devices.
+        Capability::Camera.set_hardware_absent(crate::camera::list().is_empty());
+        Capability::Mic
+            .set_hardware_absent(!urdevice_platform::features::webcam::mic_host::has_input());
         let node = Arc::new(Node::start(cfg)?);
         node.set_battery(urdevice_platform::battery());
 

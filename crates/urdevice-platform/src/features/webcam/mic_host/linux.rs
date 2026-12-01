@@ -13,6 +13,19 @@ use super::CHUNK_BYTES;
 
 pub(super) struct Recorder;
 
+/// True when the sound server lists a source that is not the monitor of an output.
+pub(super) fn has_input() -> bool {
+    Command::new("pactl")
+        .args(["list", "short", "sources"])
+        .stderr(Stdio::null())
+        .output()
+        .is_ok_and(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .any(|l| !l.contains(".monitor"))
+        })
+}
+
 struct Running {
     child: Mutex<Option<Child>>,
     stopped: Arc<AtomicBool>,
