@@ -11,6 +11,8 @@
 //! Pictures are never stored or logged.
 
 #[cfg(windows)]
+mod convert;
+#[cfg(windows)]
 mod dll;
 #[cfg(windows)]
 mod factory;

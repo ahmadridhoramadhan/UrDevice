@@ -143,6 +143,10 @@ opt-level = 3
 [profile.dev.package.urdevice-platform]
 opt-level = 2
 
+# The virtual camera source converts a 1280x720 picture 30 times a second inside the Frame Server.
+[profile.dev.package.urdevice-vcam-source]
+opt-level = 3
+
 [profile.release]
 codegen-units = 1
 lto = "thin"

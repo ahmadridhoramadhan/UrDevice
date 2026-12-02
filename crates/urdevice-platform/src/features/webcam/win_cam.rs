@@ -15,11 +15,11 @@ use std::io;
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 
 use urdevice_vcam_source::{FRAME_BYTES, FRIENDLY_NAME, PIPE_NAME, clsid_text};
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree, HMODULE};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, HMODULE, LocalFree};
 use windows::Win32::Media::MediaFoundation::{
-    IMFAsyncCallback, IMFVirtualCamera, MF_VERSION, MFShutdown, MFStartup,
-    MFVirtualCameraAccess, MFVirtualCameraAccess_CurrentUser, MFVirtualCameraLifetime,
-    MFVirtualCameraLifetime_Session, MFVirtualCameraType, MFVirtualCameraType_SoftwareCameraSource,
+    IMFAsyncCallback, IMFVirtualCamera, MF_VERSION, MFShutdown, MFStartup, MFVirtualCameraAccess,
+    MFVirtualCameraAccess_CurrentUser, MFVirtualCameraLifetime, MFVirtualCameraLifetime_Session,
+    MFVirtualCameraType, MFVirtualCameraType_SoftwareCameraSource,
 };
 use windows::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -32,7 +32,9 @@ use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_REJECT_REMOTE_CLIENTS,
     PIPE_TYPE_BYTE, PIPE_WAIT,
 };
-use windows::Win32::System::Registry::{HKEY, HKEY_LOCAL_MACHINE, KEY_READ, RegCloseKey, RegOpenKeyExW};
+use windows::Win32::System::Registry::{
+    HKEY, HKEY_LOCAL_MACHINE, KEY_READ, RegCloseKey, RegOpenKeyExW,
+};
 use windows::core::{BOOL, GUID, HRESULT, HSTRING, Interface, PCWSTR, Result as WinResult, w};
 
 use super::{OUT_HEIGHT, OUT_WIDTH, VirtualCamera, VirtualCameraError, rgba_to_yuyv_fit};
@@ -138,7 +140,9 @@ pub(super) fn open() -> Result<Box<dyn VirtualCamera>, VirtualCameraError> {
     if status.is_err() {
         // SAFETY: balances the `MFStartup` above.
         let _ = unsafe { MFShutdown() };
-        return Err(VirtualCameraError::Failed(format!("MFCreateVirtualCamera {status:?}")));
+        return Err(VirtualCameraError::Failed(format!(
+            "MFCreateVirtualCamera {status:?}"
+        )));
     }
     // SAFETY: on success `raw` holds one reference that this takes over.
     let camera = unsafe { IMFVirtualCamera::from_raw(raw) };
@@ -155,7 +159,10 @@ pub(super) fn open() -> Result<Box<dyn VirtualCamera>, VirtualCameraError> {
         .spawn(move || serve(&pictures));
     if let Err(e) = thread {
         // Dropping the camera here stops it and shuts MF down again.
-        drop(WinCamera { camera, queue: None });
+        drop(WinCamera {
+            camera,
+            queue: None,
+        });
         return Err(VirtualCameraError::Failed(e.to_string()));
     }
     tracing::info!("virtual camera opened");
@@ -171,7 +178,10 @@ fn failed(e: windows::core::Error) -> VirtualCameraError {
 
 /// True when the media source is registered under `HKLM` (the `regsvr32` step).
 fn is_registered() -> bool {
-    let key = HSTRING::from(format!(r"SOFTWARE\Classes\CLSID\{}\InprocServer32", clsid_text()));
+    let key = HSTRING::from(format!(
+        r"SOFTWARE\Classes\CLSID\{}\InprocServer32",
+        clsid_text()
+    ));
     let mut handle = HKEY::default();
     // SAFETY: the key name lives for the call, and `handle` is a valid out slot.
     let status = unsafe { RegOpenKeyExW(HKEY_LOCAL_MACHINE, &key, None, KEY_READ, &mut handle) };
@@ -294,10 +304,10 @@ mod camera_tests {
     use urdevice_vcam_source::{FRAME_HEIGHT, FRAME_WIDTH};
     use windows::Win32::Foundation::E_FAIL;
     use windows::Win32::Media::MediaFoundation::{
-        IMFActivate, IMFAttributes, IMFMediaSource, IMFSample, MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME,
-        MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID,
-        MF_SOURCE_READER_FIRST_VIDEO_STREAM, MFCreateAttributes,
-        MFCreateSourceReaderFromMediaSource, MFEnumDeviceSources,
+        IMFActivate, IMFAttributes, IMFMediaSource, IMFSample,
+        MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE,
+        MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
+        MFCreateAttributes, MFCreateSourceReaderFromMediaSource, MFEnumDeviceSources,
     };
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::core::{Error, PWSTR};
@@ -396,6 +406,6 @@ mod camera_tests {
         let picture = read_camera_picture();
         sender.join().expect("the sender ends");
         let picture = picture.expect("a reader gets a grey picture from the camera");
-        assert_eq!(picture.len(), FRAME_BYTES);
+        assert_eq!(picture.len(), (FRAME_WIDTH * FRAME_HEIGHT * 4) as usize);
     }
 }

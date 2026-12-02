@@ -42,7 +42,6 @@ impl std::fmt::Display for VirtualMicError {
 
 impl std::error::Error for VirtualMicError {}
 
-
 /// Boost 16-bit little-endian PCM by `percent` (100 is no change). A sample that would pass the
 /// range stays at its limit (it clips, it does not wrap). A trailing odd byte is left alone.
 /// Returns the loudest sample after the boost, 0 to 32767, for a level meter.

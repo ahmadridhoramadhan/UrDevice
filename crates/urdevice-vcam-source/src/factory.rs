@@ -40,7 +40,7 @@ impl IClassFactory_Impl for Factory_Impl {
         // SAFETY: both pointers were checked for null, and Windows keeps them valid for the call.
         let wanted = unsafe { *riid };
         let object: IUnknown = if wanted == IMFMediaSource::IID || wanted == IMFMediaSourceEx::IID {
-            Source::create()?.cast()?
+            Source::create(None)?.cast()?
         } else {
             Activate::create()?.into()
         };
@@ -75,7 +75,7 @@ impl Activate {
 
 impl IMFActivate_Impl for Activate_Impl {
     fn ActivateObject(&self, riid: *const GUID, ppv: *mut *mut c_void) -> Result<()> {
-        let source = Source::create()?;
+        let source = Source::create(Some(&self.attributes))?;
         // SAFETY: `riid` and `ppv` are the caller's pointers, passed on unchanged.
         unsafe { source.query(riid, ppv) }.ok()
     }
@@ -179,7 +179,8 @@ impl IMFAttributes_Impl for Activate_Impl {
         // SAFETY: Windows gives a buffer of `cchbufsize` characters for the duration of the call.
         unsafe {
             let text = buffer_mut(pwszvalue.0, cchbufsize as usize)?;
-            self.attributes.GetString(guidkey, text, optional(pcchlength))
+            self.attributes
+                .GetString(guidkey, text, optional(pcchlength))
         }
     }
 
@@ -189,7 +190,10 @@ impl IMFAttributes_Impl for Activate_Impl {
         ppwszvalue: *mut PWSTR,
         pcchlength: *mut u32,
     ) -> Result<()> {
-        unsafe { self.attributes.GetAllocatedString(guidkey, ppwszvalue, pcchlength) }
+        unsafe {
+            self.attributes
+                .GetAllocatedString(guidkey, ppwszvalue, pcchlength)
+        }
     }
 
     fn GetBlobSize(&self, guidkey: *const GUID) -> Result<u32> {
@@ -206,7 +210,8 @@ impl IMFAttributes_Impl for Activate_Impl {
         // SAFETY: Windows gives a buffer of `cbbufsize` bytes for the duration of the call.
         unsafe {
             let bytes = buffer_mut(pbuf, cbbufsize as usize)?;
-            self.attributes.GetBlob(guidkey, bytes, optional(pcbblobsize))
+            self.attributes
+                .GetBlob(guidkey, bytes, optional(pcbblobsize))
         }
     }
 
@@ -303,7 +308,10 @@ impl IMFAttributes_Impl for Activate_Impl {
         pguidkey: *mut GUID,
         pvalue: *mut PROPVARIANT,
     ) -> Result<()> {
-        unsafe { self.attributes.GetItemByIndex(unindex, pguidkey, Some(pvalue)) }
+        unsafe {
+            self.attributes
+                .GetItemByIndex(unindex, pguidkey, Some(pvalue))
+        }
     }
 
     fn CopyAllItems(&self, pdest: Ref<IMFAttributes>) -> Result<()> {

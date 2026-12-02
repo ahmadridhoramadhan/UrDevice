@@ -1,11 +1,10 @@
-﻿//! The entry points Windows and `regsvr32` call on this DLL.
+//! The entry points Windows and `regsvr32` call on this DLL.
 
 use std::ffi::c_void;
 
 use windows::Win32::Foundation::{CLASS_E_CLASSNOTAVAILABLE, E_POINTER, HINSTANCE, S_FALSE, S_OK};
 use windows::Win32::System::Com::IClassFactory;
 use windows::core::{BOOL, GUID, HRESULT, Interface};
-
 
 use crate::SOURCE_CLSID;
 use crate::factory::Factory;
