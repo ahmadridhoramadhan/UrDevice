@@ -6,9 +6,12 @@
 //! [`VirtualMicError::NotInstalled`].
 //!
 //! WASAPI shared mode, 16-bit mono at 48 kHz; Windows converts the format itself. The render
-//! thread takes what [`VirtualMic::write`] queued and fills the device every 10 ms. When nothing
-//! is queued it writes silence, so the cable never suspends. The queue holds at most half a
-//! second: a stall drops the newest audio instead of piling up as delay.
+//! thread takes what [`VirtualMic::write`] queued and hands it to the device every 5 ms. It keeps
+//! the device buffer short: at most [`MAX_FILL_FRAMES`] of audio wait in it, and it adds silence
+//! only when the buffer would run dry (down to [`FLOOR_FRAMES`]), so the cable never suspends and
+//! new audio never waits behind a long stretch of silence. The queue holds at most
+//! [`QUEUE_BYTES`]: when a stall fills it, the oldest audio is dropped, a short glitch instead of
+//! a delay that stays. This is the same idea as the Linux pipe (about 43 ms).
 
 use std::collections::VecDeque;
 use std::io;
@@ -33,8 +36,43 @@ use super::{VirtualMic, VirtualMicError};
 /// The name part of the device the phone's sound plays into.
 const CABLE_INPUT: &str = "CABLE Input";
 
-/// Most audio kept waiting: half a second of 16-bit mono at 48 kHz.
-const QUEUE_BYTES: usize = 48_000;
+/// Most audio kept waiting in the queue: 100 ms of 16-bit mono at 48 kHz.
+const QUEUE_BYTES: usize = 9_600;
+
+/// Most audio left waiting in the device buffer: 40 ms.
+const MAX_FILL_FRAMES: u32 = 1_920;
+
+/// When the device buffer holds less than this (10 ms), silence tops it up, so it never runs dry.
+const FLOOR_FRAMES: u32 = 480;
+
+/// How long the render thread sleeps between fills.
+const TICK: Duration = Duration::from_millis(5);
+
+/// What to put into the device buffer: `real` frames from the queue, then `silence` frames.
+#[derive(Debug, PartialEq, Eq)]
+struct Fill {
+    real: u32,
+    silence: u32,
+}
+
+/// Decide the next fill. `padding` frames wait in the device, `free` frames of room are left,
+/// `queued` frames wait in the queue. Real audio goes in up to [`MAX_FILL_FRAMES`]; silence only
+/// brings the buffer up to [`FLOOR_FRAMES`].
+fn plan_fill(padding: u32, free: u32, queued: u32) -> Fill {
+    let room = free.min(MAX_FILL_FRAMES.saturating_sub(padding));
+    let real = room.min(queued);
+    let silence = FLOOR_FRAMES.saturating_sub(padding + real).min(free - real);
+    Fill { real, silence }
+}
+
+/// Keep the newest [`QUEUE_BYTES`] of `queue` after `pcm` is added: the oldest audio is dropped.
+fn push_newest(queue: &mut VecDeque<u8>, pcm: &[u8]) {
+    let pcm = &pcm[..pcm.len() & !1];
+    let pcm = &pcm[pcm.len().saturating_sub(QUEUE_BYTES)..];
+    let excess = (queue.len() + pcm.len()).saturating_sub(QUEUE_BYTES);
+    queue.drain(..excess.min(queue.len()));
+    queue.extend(pcm.iter().copied());
+}
 
 /// The writer side of the queue. Dropping it stops the render thread.
 pub(super) struct Player {
@@ -48,8 +86,7 @@ impl VirtualMic for Player {
             .queue
             .lock()
             .map_err(|_| io::Error::other("the audio queue is poisoned"))?;
-        let room = QUEUE_BYTES.saturating_sub(queue.len()).min(pcm.len()) & !1;
-        queue.extend(pcm[..room].iter().copied());
+        push_newest(&mut queue, pcm);
         Ok(())
     }
 }
@@ -115,7 +152,8 @@ fn open_device() -> Result<(IAudioClient, IAudioRenderClient), VirtualMicError> 
             .Initialize(
                 AUDCLNT_SHAREMODE_SHARED,
                 AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-                2_000_000,
+                // 100 ms; the render thread keeps far less in it (`MAX_FILL_FRAMES`).
+                1_000_000,
                 0,
                 &format,
                 None,
@@ -145,25 +183,27 @@ fn run(
     unsafe {
         let total = client.GetBufferSize()?;
         while !stopped.load(Ordering::Relaxed) {
-            std::thread::sleep(Duration::from_millis(10));
-            let free = total.saturating_sub(client.GetCurrentPadding()?);
-            if free == 0 {
-                continue;
-            }
+            std::thread::sleep(TICK);
+            let padding = client.GetCurrentPadding()?;
+            let free = total.saturating_sub(padding);
             let Ok(mut q) = queue.lock() else {
                 break;
             };
-            let want = free.min((q.len() / 2) as u32);
-            let buffer = render.GetBuffer(free)?;
-            let out = std::slice::from_raw_parts_mut(buffer, free as usize * 2);
+            let fill = plan_fill(padding, free, (q.len() / 2) as u32);
+            let frames = fill.real + fill.silence;
+            if frames == 0 {
+                continue;
+            }
+            let buffer = render.GetBuffer(frames)?;
+            let out = std::slice::from_raw_parts_mut(buffer, frames as usize * 2);
             for (i, byte) in out.iter_mut().enumerate() {
-                *byte = if i < want as usize * 2 {
+                *byte = if i < fill.real as usize * 2 {
                     q.pop_front().unwrap_or(0)
                 } else {
                     0
                 };
             }
-            render.ReleaseBuffer(free, 0)?;
+            render.ReleaseBuffer(frames, 0)?;
         }
         client.Stop()
     }
@@ -199,5 +239,73 @@ pub(super) fn open() -> Result<Box<dyn VirtualMic>, VirtualMicError> {
                 "the audio device did not start".into(),
             ))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_audio_goes_in_up_to_the_cap() {
+        // Empty device, lots queued: fill to the cap with real audio, no silence.
+        assert_eq!(
+            plan_fill(0, 4_800, 10_000),
+            Fill {
+                real: MAX_FILL_FRAMES,
+                silence: 0
+            }
+        );
+        // Device already at the cap: nothing goes in.
+        assert_eq!(
+            plan_fill(MAX_FILL_FRAMES, 2_880, 10_000),
+            Fill {
+                real: 0,
+                silence: 0
+            }
+        );
+    }
+
+    #[test]
+    fn silence_only_tops_up_to_the_floor() {
+        // Nothing queued and the device nearly dry: silence up to the floor only.
+        assert_eq!(
+            plan_fill(100, 4_700, 0),
+            Fill {
+                real: 0,
+                silence: FLOOR_FRAMES - 100
+            }
+        );
+        // Enough real audio: no silence in front of the next chunk.
+        assert_eq!(
+            plan_fill(0, 4_800, 960),
+            Fill {
+                real: 960,
+                silence: 0
+            }
+        );
+        // Device above the floor and nothing queued: nothing goes in.
+        assert_eq!(
+            plan_fill(FLOOR_FRAMES + 10, 4_000, 0),
+            Fill {
+                real: 0,
+                silence: 0
+            }
+        );
+    }
+
+    #[test]
+    fn the_queue_keeps_the_newest_audio() {
+        let mut q = VecDeque::new();
+        push_newest(&mut q, &vec![1u8; QUEUE_BYTES]);
+        push_newest(&mut q, &[2u8; 4]);
+        assert_eq!(q.len(), QUEUE_BYTES);
+        assert_eq!(q.iter().rev().take(4).copied().collect::<Vec<_>>(), [2; 4]);
+        // A chunk larger than the queue keeps only its end; an odd byte is cut.
+        let mut big = vec![3u8; QUEUE_BYTES + 11];
+        big[QUEUE_BYTES + 9] = 9;
+        push_newest(&mut q, &big);
+        assert_eq!(q.len(), QUEUE_BYTES);
+        assert_eq!(q.back(), Some(&9));
     }
 }
