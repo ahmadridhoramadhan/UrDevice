@@ -4,6 +4,7 @@ members = [
     "crates/urdevice-proto",
     "crates/urdevice-core",
     "crates/urdevice-platform",
+    "crates/urdevice-vcam-source",
     "crates/urdevice-media",
     "crates/urdevice-ffi",
     "crates/urdevice-desktop",
@@ -23,6 +24,7 @@ urdevice-core = { path = "crates/urdevice-core", default-features = false }
 urdevice-media = { path = "crates/urdevice-media" }
 urdevice-platform = { path = "crates/urdevice-platform" }
 urdevice-proto = { path = "crates/urdevice-proto" }
+urdevice-vcam-source = { path = "crates/urdevice-vcam-source" }
 
 # Shared third-party crates
 bytes = "1"
@@ -49,6 +51,8 @@ directories = "6"
 jiff = "0.2"
 auto-launch = "0.6"
 nokhwa = { version = "0.10", default-features = false, features = ["input-native"] }
+# Shared mouse on Wayland (#30): the libei protocol, pure Rust.
+reis = { version = "0.4", default-features = false }
 # Virtual camera on Linux (#28): the v4l2loopback device. Already built for the camera scan (nokhwa).
 v4l = { version = "0.14", default-features = false, features = ["v4l2"] }
 rqrr = "0.10"
@@ -138,6 +142,10 @@ opt-level = 3
 
 [profile.dev.package.urdevice-platform]
 opt-level = 2
+
+# The virtual camera source converts a 1280x720 picture 30 times a second inside the Frame Server.
+[profile.dev.package.urdevice-vcam-source]
+opt-level = 3
 
 [profile.release]
 codegen-units = 1

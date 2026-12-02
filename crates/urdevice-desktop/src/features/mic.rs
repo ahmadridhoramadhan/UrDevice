@@ -35,6 +35,8 @@ mod note {
     pub const NOT_AVAILABLE: i32 = 20;
     pub const NOT_INSTALLED: i32 = 21;
     pub const VIRTUAL_FAILED: i32 = 22;
+    /// The Windows cable (VB-Audio) is missing: its own text, with the steps.
+    pub const NOT_INSTALLED_WINDOWS: i32 = 23;
 }
 
 /// The note for a reason the core or the phone gave.
@@ -144,6 +146,7 @@ impl MicEvents for Events {
             Err(e) => {
                 let kind = match e {
                     VirtualMicError::NotAvailable => note::NOT_AVAILABLE,
+                    VirtualMicError::NotInstalled if cfg!(windows) => note::NOT_INSTALLED_WINDOWS,
                     VirtualMicError::NotInstalled => note::NOT_INSTALLED,
                     VirtualMicError::Failed(_) => note::VIRTUAL_FAILED,
                 };
@@ -236,6 +239,10 @@ impl Feature for Mic {
         let Some(svc) = ctx.node.service::<MicService>() else {
             return;
         };
+        // This computer's own microphone, for other devices (Linux and Windows).
+        if let Some(host) = urdevice_platform::features::webcam::mic_host::host() {
+            svc.host.set(host);
+        }
         let out: Out = Arc::default();
         let shared = Arc::new(Shared {
             gain: AtomicU32::new(svc.gain_percent()),

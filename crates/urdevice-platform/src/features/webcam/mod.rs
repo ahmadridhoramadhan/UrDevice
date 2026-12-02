@@ -2,20 +2,25 @@
 //!
 //! **Virtual camera (T11.4, R17.2).** The desktop decodes the phone's picture, turns it to
 //! the angle the user chose, and hands it to a [`VirtualCamera`], which other apps then pick as
-//! a webcam. Linux writes the picture to a `v4l2loopback` device ([`linux`]). Windows 11
-//! (`MFCreateVirtualCamera` with a media source DLL) and macOS (a Camera Extension) need a
-//! registered or signed component that is not built yet, so [`open_virtual_camera`] answers
-//! [`VirtualCameraError::NotAvailable`] there and the camera shows in its window only (R17.3).
+//! a webcam. Linux writes the picture to a `v4l2loopback` device ([`linux`]). Windows 11 uses
+//! `MFCreateVirtualCamera` with the media source DLL in `urdevice-vcam-source` ([`win_cam`]),
+//! registered once by an administrator. macOS (a Camera Extension) needs a signed component that
+//! is not built yet, and Windows 10 has no virtual camera API. There [`open_virtual_camera`]
+//! answers [`VirtualCameraError::NotAvailable`] and the camera shows in its window only (R17.3).
 //!
 //! **Microphone (T11.5, R17.4).** [`mic`] plays the phone's microphone into a PipeWire
-//! virtual source on Linux.
+//! virtual source on Linux, and into the VB-Audio cable on Windows.
 //!
 //! Pictures are never stored or logged.
 
 pub mod mic;
+pub mod mic_host;
 
 #[cfg(target_os = "linux")]
 mod linux;
+
+#[cfg(windows)]
+mod win_cam;
 
 /// Width of the picture the virtual camera offers. Apps see one fixed size; smaller or turned
 /// pictures are fitted into it with black bars.
@@ -221,7 +226,11 @@ pub fn open_virtual_camera() -> Result<Box<dyn VirtualCamera>, VirtualCameraErro
     {
         linux::open()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        win_cam::open()
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         Err(VirtualCameraError::NotAvailable)
     }

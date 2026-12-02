@@ -245,10 +245,15 @@ fn a_phone_without_an_adapter_answers_with_an_empty_state() {
 }
 
 #[test]
-fn a_desktop_does_not_offer_notifications() {
+fn linux_windows_and_android_offer_notifications_and_macos_does_not() {
+    for platform in ["android", "windows", "linux"] {
+        assert!(Capability::Notify.offered_on(platform), "{platform}");
+    }
+    assert!(!Capability::Notify.offered_on("macos"));
+    // A desktop pair lists it for each other.
     let p = Pair::new();
     assert!(
-        !p.a.snap().peers[0]
+        p.a.snap().peers[0]
             .remote_permissions
             .iter()
             .any(|r| r.capability == Capability::Notify)

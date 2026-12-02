@@ -128,7 +128,13 @@ const BAD_FRAME_LIMIT: u32 = 60;
 /// Pick the format to scan with (#47): an uncompressed format near 640x480
 /// if the camera has one, else MJPEG near 640x480. Many webcams offer only
 /// MJPEG, or no uncompressed format at 640x480.
+#[cfg(test)]
 fn pick_format(formats: &[CameraFormat]) -> Option<CameraFormat> {
+    pick_format_near(formats, TARGET)
+}
+
+/// The same, near `target` (the webcam sends 1280x720).
+fn pick_format_near(formats: &[CameraFormat], target: (u32, u32)) -> Option<CameraFormat> {
     let rank = |f: &CameraFormat| {
         let (w, h) = (f.resolution().x(), f.resolution().y());
         let tier = match f.format() {
@@ -136,8 +142,8 @@ fn pick_format(formats: &[CameraFormat]) -> Option<CameraFormat> {
             FrameFormat::MJPEG => 1,
             _ => 2,
         };
-        let dx = i64::from(w) - i64::from(TARGET.0);
-        let dy = i64::from(h) - i64::from(TARGET.1);
+        let dx = i64::from(w) - i64::from(target.0);
+        let dy = i64::from(h) - i64::from(target.1);
         (tier, dx * dx + dy * dy, f.frame_rate().abs_diff(30))
     };
     formats
@@ -240,9 +246,16 @@ fn decode_mjpeg(data: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
 }
 
 fn open_camera(index: u32) -> Result<nokhwa::Camera, nokhwa::NokhwaError> {
+    open_camera_near(index, TARGET)
+}
+
+fn open_camera_near(index: u32, target: (u32, u32)) -> Result<nokhwa::Camera, nokhwa::NokhwaError> {
     let any = RequestedFormat::new::<RgbFormat>(RequestedFormatType::None);
     let mut cam = nokhwa::Camera::new(CameraIndex::Index(index), any)?;
-    match cam.compatible_camera_formats().map(|f| pick_format(&f)) {
+    match cam
+        .compatible_camera_formats()
+        .map(|f| pick_format_near(&f, target))
+    {
         Ok(Some(f)) => {
             let exact = RequestedFormat::new::<RgbFormat>(RequestedFormatType::Exact(f));
             if let Err(e) = cam.set_camera_requset(exact) {
@@ -342,8 +355,80 @@ fn camera_help() -> String {
     }
 }
 
+/// The cameras of this computer, for the webcam host: index and name. A virtual camera (the one
+/// UrDevice makes itself, OBS's) is not a camera: nothing real is behind it.
+pub(crate) fn list() -> Vec<(u32, String)> {
+    nokhwa::query(ApiBackend::Auto)
+        .map(|cams| {
+            cams.iter()
+                .filter_map(|c| match c.index() {
+                    CameraIndex::Index(i) if !is_virtual(&c.human_name()) => {
+                        Some((*i, c.human_name()))
+                    }
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// True for the name of a camera that software makes.
+fn is_virtual(name: &str) -> bool {
+    let n = name.to_lowercase();
+    ["virtual", "loopback", "obs", "urdevice", "dummy"]
+        .iter()
+        .any(|w| n.contains(w))
+}
+
+/// Open camera `index` for streaming, with a format near `target` (1280x720).
+pub(crate) fn open_stream(
+    index: u32,
+    target: (u32, u32),
+) -> Result<nokhwa::Camera, nokhwa::NokhwaError> {
+    let mut cam = open_camera_near(index, target)?;
+    cam.open_stream()?;
+    Ok(cam)
+}
+
+/// One camera frame as packed BGRA (what the encoder takes), with width and height.
+pub(crate) fn frame_bgra(frame: &nokhwa::Buffer) -> Option<(Vec<u8>, u32, u32)> {
+    let (rgb, w, h) = to_rgb(frame)?;
+    let mut out = Vec::with_capacity(rgb.len() / 3 * 4);
+    for px in rgb.chunks_exact(3) {
+        out.extend_from_slice(&[px[2], px[1], px[0], 255]);
+    }
+    Some((out, w, h))
+}
+
 #[cfg(test)]
 mod tests {
+    /// Needs a real camera: `cargo test -p urdevice-desktop -- --ignored the_camera_streams`.
+    #[test]
+    #[ignore = "needs a camera"]
+    fn the_camera_streams_frames_for_the_webcam_host() {
+        let cams = super::list();
+        assert!(!cams.is_empty(), "no camera listed");
+        let mut cam = super::open_stream(cams[0].0, (1280, 720)).expect("open");
+        let mut good = 0;
+        for _ in 0..30 {
+            if let Ok(f) = cam.frame()
+                && super::frame_bgra(&f).is_some()
+            {
+                good += 1;
+            }
+        }
+        assert!(good >= 10, "only {good} readable frames");
+    }
+
+    #[test]
+    fn software_cameras_are_not_cameras() {
+        assert!(super::is_virtual("OBS Virtual Camera"));
+        assert!(super::is_virtual("UrDevice Camera"));
+        assert!(super::is_virtual("v4l2loopback"));
+        assert!(!super::is_virtual("USB camera"));
+        assert!(!super::is_virtual("Integrated Webcam"));
+    }
+
     use nokhwa::utils::{CameraFormat, FrameFormat, Resolution};
 
     use super::pick_format;

@@ -37,6 +37,18 @@ export global Labels {
         return @tr("The camera could not start.");
     }
 
+    // A line about the shared mouse (src/features/kvm.rs): why it did not start.
+    pure public function kvm-note(kind: int) -> string {
+        if (kind == 1) { return @tr("The other desktop did not allow the shared mouse."); }
+        if (kind == 2) { return @tr("The shared mouse is turned off on the other desktop."); }
+        if (kind == 3) { return @tr("The other desktop is offline."); }
+        if (kind == 4) { return @tr("That device cannot share a mouse."); }
+        if (kind == 8) { return @tr("The other desktop did not answer."); }
+        if (kind == 10) { return @tr("Choose where the other screen sits first."); }
+        if (kind == 11) { return @tr("This computer cannot capture its mouse. See the shared mouse window."); }
+        return @tr("The shared mouse could not start.");
+    }
+
     // A line about the phone microphone (src/features/mic.rs): why it did not start or stopped.
     pure public function mic-note(kind: int) -> string {
         if (kind == 1) { return @tr("The other device did not allow the microphone."); }
@@ -48,6 +60,7 @@ export global Labels {
         if (kind == 20) { return @tr("The phone microphone is not available on this system yet."); }
         if (kind == 21) { return @tr("Install pipewire-utils and pulseaudio-utils to use the phone microphone."); }
         if (kind == 22) { return @tr("The virtual microphone could not start."); }
+        if (kind == 23) { return @tr("Install VB-Audio Virtual Cable to use the phone microphone. The steps are in the troubleshooting guide."); }
         return @tr("The microphone could not start.");
     }
 

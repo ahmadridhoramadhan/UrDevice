@@ -89,6 +89,10 @@ impl Feature for Notify {
         let Some(svc) = ctx.node.service::<NotifyService>() else {
             return;
         };
+        // This computer's own notifications, for other devices (Linux and Windows).
+        if let Some(host) = urdevice_platform::features::notify::host() {
+            svc.set_host(host);
+        }
         svc.set_events(Arc::new(Events {
             window: ctx.window.clone(),
         }));

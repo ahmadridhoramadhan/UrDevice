@@ -21,7 +21,7 @@ export global NotifyFeature {
     // Mirroring from this host is on (R18.2). Off until the user turns it on.
     in-out property <bool> on;
     // Why there is nothing to show (0 none, 1 offline, 2 turned off by the host,
-    // 3 mirroring off, 4 waiting, 5 Android notification access off, 6 host cannot read
+    // 3 mirroring off, 4 waiting, 5 notification access off, 6 host cannot read
     // notifications, 7 no notifications, 8 request refused).
     in property <int> message-kind;
     in property <[NotifyRow]> items;
@@ -82,7 +82,7 @@ export component NotifyPanel inherits VerticalLayout {
             @tr("Notifications are turned off by {}.", root.peer-name),
             "",
             @tr("Waiting for {}…", root.peer-name),
-            @tr("Notification access is off on {}. Turn it on in the Android settings so other devices can see its notifications.", root.peer-name),
+            @tr("Notification access is off on {}. Turn it on in the settings of that device so other devices can see its notifications.", root.peer-name),
             @tr("{} cannot read its notifications.", root.peer-name),
             @tr("No notifications on {}.", root.peer-name),
             @tr("{} did not allow that.", root.peer-name),

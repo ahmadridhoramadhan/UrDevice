@@ -22,6 +22,46 @@ const EVDEV_PUNCT: [u16; 17] = [
 #[cfg(any(target_os = "linux", test))]
 const EVDEV_KEYPAD: [u16; 9] = [79, 80, 81, 75, 76, 77, 71, 72, 73];
 
+/// The HID usage of a Linux evdev code, the other way round (the shared mouse reads keys as evdev
+/// codes and sends HID usages). Two usages share a code in a few places; the lower one wins.
+#[cfg(target_os = "linux")]
+pub fn usage_from_evdev(code: u16) -> Option<u32> {
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+    static MAP: OnceLock<HashMap<u16, u32>> = OnceLock::new();
+    MAP.get_or_init(|| {
+        let mut m = HashMap::new();
+        for usage in 0x04..=0xE7u32 {
+            if let Some(c) = evdev(usage) {
+                m.entry(c).or_insert(usage);
+            }
+        }
+        m
+    })
+    .get(&code)
+    .copied()
+}
+
+/// The HID usage of a Windows virtual-key code, the other way round (the shared mouse reads keys
+/// as virtual-key codes and sends HID usages). The lower usage wins when two share a code.
+#[cfg(target_os = "windows")]
+pub fn usage_from_vk(vk: u16, extended: bool) -> Option<u32> {
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+    static MAP: OnceLock<HashMap<(u16, bool), u32>> = OnceLock::new();
+    MAP.get_or_init(|| {
+        let mut m = HashMap::new();
+        for usage in 0x04..=0xE7u32 {
+            if let Some(k) = self::vk(usage) {
+                m.entry(k).or_insert(usage);
+            }
+        }
+        m
+    })
+    .get(&(vk, extended))
+    .copied()
+}
+
 /// The Linux evdev code (`KEY_*`) for a HID usage.
 #[cfg(any(target_os = "linux", test))]
 pub fn evdev(usage: u32) -> Option<u16> {
